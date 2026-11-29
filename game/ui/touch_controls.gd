@@ -27,6 +27,10 @@ const BASE_BUTTON_SIZE: float = 84.0
 const STICK_RADIUS_FACTOR: float = 1.3
 ## Parte izquierda de la pantalla reservada a la palanca.
 const STICK_AREA: float = 0.45
+## Tamaño máximo de un botón, como fracción del lado corto de la pantalla.
+const MAX_BUTTON_FRACTION: float = 0.2
+## Tope de desplazamiento de un dedo por evento, como fracción del lado corto de la pantalla.
+const MAX_DRAG_STEP: float = 0.25
 
 var _buttons: Array[Panel] = []
 var _actions: Array[String] = []
@@ -39,6 +43,8 @@ var _button_size: float = BASE_BUTTON_SIZE
 var _stick_ring: Panel = null
 var _stick_knob: Panel = null
 var _rotate_notice: Label = null
+## Posición de cada dedo: el giro de cámara sale de aquí, no del desplazamiento del evento.
+var _tracker := TouchTracker.new()
 
 
 func _ready() -> void:
@@ -80,10 +86,19 @@ func _input(event: InputEvent) -> void:
 			_on_touch_up(touch.index)
 	elif event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = event
-		if drag.index == _stick_index:
-			_update_stick(drag.position)
-		elif drag.index == _look_index:
-			InputRouter.add_touch_look(drag.relative)
+		_on_drag(drag.index, drag.position)
+
+
+## Cada dedo hace lo que tocó al apoyarse: la palanca mueve, el dedo de mirar gira la cámara y
+## el de ATACAR también la gira mientras se mantiene. Un dedo de otro botón no mira, y uno que
+## mira no pulsa botones aunque pase por encima.
+func _on_drag(index: int, at: Vector2) -> void:
+	_tracker.max_step = minf(size.x, size.y) * MAX_DRAG_STEP
+	var delta := _tracker.move(index, at)
+	if index == _stick_index:
+		_update_stick(at)
+	elif index == _look_index or _touch_actions.get(index, "") == "attack":
+		InputRouter.add_touch_look(delta)
 
 
 ## Suelta todo lo pulsado (al ocultarse o pausar), para que no quede una acción atascada.
@@ -92,6 +107,7 @@ func release_all() -> void:
 		var action: String = _touch_actions[index]
 		InputRouter.release_action(action)
 	_touch_actions.clear()
+	_tracker.clear()
 	_set_stick(Vector2.ZERO)
 	_stick_index = -1
 	_look_index = -1
@@ -100,13 +116,14 @@ func release_all() -> void:
 
 
 func _on_touch_down(index: int, at: Vector2) -> void:
-	for i: int in _buttons.size():
-		if _buttons[i].get_global_rect().grow(4.0).has_point(at):
-			var action := _actions[i]
-			_touch_actions[index] = action
-			InputRouter.press_action(action)
-			_buttons[i].modulate = Color(1.4, 1.4, 1.4)
-			return
+	_tracker.down(index, at)
+	var button := _button_at(at)
+	if button >= 0:
+		var action := _actions[button]
+		_touch_actions[index] = action
+		InputRouter.press_action(action)
+		_buttons[button].modulate = Color(1.4, 1.4, 1.4)
+		return
 	if at.x < size.x * STICK_AREA and _stick_index < 0:
 		_stick_index = index
 		_stick_origin = at
@@ -117,7 +134,22 @@ func _on_touch_down(index: int, at: Vector2) -> void:
 		_look_index = index
 
 
+## Índice del botón cuya zona táctil contiene «at», o -1.
+func _button_at(at: Vector2) -> int:
+	for i: int in _buttons.size():
+		if _buttons[i].get_global_rect().grow(4.0).has_point(at):
+			return i
+	return -1
+
+
+## Rectángulo en pantalla del botón de una acción (vacío si no existe).
+func _button_rect(action: String) -> Rect2:
+	var i := _actions.find(action)
+	return _buttons[i].get_global_rect() if i >= 0 else Rect2()
+
+
 func _on_touch_up(index: int) -> void:
+	_tracker.up(index)
 	if _touch_actions.has(index):
 		var action: String = _touch_actions[index]
 		InputRouter.release_action(action)
@@ -163,6 +195,8 @@ func _press_strength(action: String, strength: float) -> void:
 func _layout() -> void:
 	var scale_setting := Settings.get_float("touch_button_scale")
 	_button_size = maxf(BASE_BUTTON_SIZE, _min_button_size()) * scale_setting
+	# Nunca más grande que una fracción del lado corto: los botones no se pisan entre sí.
+	_button_size = minf(_button_size, minf(size.x, size.y) * MAX_BUTTON_FRACTION)
 	var safe := _safe_rect()
 	for i: int in _buttons.size():
 		var spec: Array = BUTTONS[i]
