@@ -3,6 +3,10 @@ extends Control
 ## HUD mínimo: salud, chaleco, arma con su estado de desgaste (icono de forma y texto, no
 ## solo color), munición, indicador de interacción, punto de mira, mensajes y progreso
 ## de la combinación. El aviso de daño es un borde rojo que se desvanece, sin destellos.
+## Con controles táctiles cambia de sitio para no pisar los botones: salud y chaleco arriba a
+## la izquierda, objetivo arriba al centro, ruido abajo a la izquierda sobre los indicadores del
+## arma y del lanzable (que dibujan los controles táctiles) y los textos centrales dentro de la
+## columna libre.
 
 const WEAR_KEYS: Array[String] = ["wear_good", "wear_damaged", "wear_critical", "wear_broken"]
 const WEAR_ICONS: Array[String] = ["[###]", "[##-]", "[#--]", "[---]"]
@@ -36,6 +40,12 @@ var _objective: Label = null
 var _flashlight: Label = null
 var _quick_throw: Label = null
 var _objective_timer: float = 0.0
+var _status: VBoxContainer = null
+var _feed: PickupFeed = null
+var _tips: TipBanner = null
+## Colocación para ratón o para táctil.
+var _layout: HudLayout = null
+var _touch_layout: bool = false
 var _click_wait: float = 0.0
 ## La partida terminó: el HUD queda oculto bajo la pantalla final.
 var _finished: bool = false
@@ -58,6 +68,8 @@ func _ready() -> void:
 	EventBus.camera_alert.connect(_on_camera_alert)
 	EventBus.run_finished.connect(func(_outcome: int) -> void: _finished = true)
 	get_viewport().size_changed.connect(_fit_safe_area)
+	EventBus.input_mode_changed.connect(func(_touch: bool) -> void: _apply_layout())
+	EventBus.settings_changed.connect(_on_settings_changed)
 	_fit_safe_area()
 	_refresh()
 
@@ -87,6 +99,16 @@ func _process(delta: float) -> void:
 		var text := Notebook.objective_text()
 		_objective.text = "%s: %s" % [tr("notebook_objective"), text] if not text.is_empty() else ""
 	_refresh_flashlight()
+	_collapse_status()
+
+
+## En táctil las líneas vacías del bloque de salud no ocupan sitio (debajo va el panel de
+## rendimiento si se activa); con ratón se queda como siempre.
+func _collapse_status() -> void:
+	for child: Node in _status.get_children():
+		var line := child as Label
+		if line != null:
+			line.visible = not _touch_layout or not line.text.is_empty()
 
 
 ## Línea de la linterna mientras está encendida: carga en cuatro pasos con forma («[##--]»), o
@@ -233,22 +255,26 @@ func _refresh() -> void:
 		_vest.text = (
 			"%s: %s %s" % [tr("inventory_vest"), WEAR_ICONS[vest_state], tr(WEAR_KEYS[vest_state])]
 		)
+	_weapon.text = weapon_text(state)
+
+
+## Texto del arma equipada: nombre, munición o desgaste (lo usa también el indicador táctil).
+static func weapon_text(state: PlayerState) -> String:
 	var stack := state.equipped()
 	if stack == null:
-		_weapon.text = tr("hud_unarmed")
-		return
-	var text := tr(stack.item.name_key)
+		return TranslationServer.translate("hud_unarmed")
+	var text := TranslationServer.translate(stack.item.name_key)
 	var weapon := stack.item.weapon
 	if weapon.kind == WeaponData.KIND_RANGED:
 		var reserve := state.inventory.count_of(weapon.ammo_item_id)
 		text += "   %d / %d" % [stack.ammo_loaded, reserve]
 		if WeaponUse.uses_butt(stack, state.inventory):
 			# Sin munición, la escopeta golpea con la culata: se dice con texto.
-			text += "  " + tr("hud_butt")
+			text += "  " + TranslationServer.translate("hud_butt")
 	elif not stack.durability.is_unbreakable():
 		var wear := stack.durability.state()
-		text += "   %s %s" % [WEAR_ICONS[wear], tr(WEAR_KEYS[wear])]
-	_weapon.text = text
+		text += "   %s %s" % [WEAR_ICONS[wear], TranslationServer.translate(WEAR_KEYS[wear])]
+	return text
 
 
 func _on_health_changed(_health_value: float) -> void:
@@ -295,6 +321,7 @@ func _build() -> void:
 	var status := VBoxContainer.new()
 	status.position = Vector2(24.0, 20.0)
 	add_child(status)
+	_status = status
 	_health = _label(status, 28)
 	_vest = _label(status, 22)
 	_infection = _label(status, 24)
@@ -332,6 +359,7 @@ func _build() -> void:
 	# está al 36 % de la altura).
 	var feed := PickupFeed.new()
 	add_child(feed)
+	_feed = feed
 	_place(feed, Control.PRESET_TOP_RIGHT, Rect2(-420.0, 64.0, 400.0, 150.0))
 	_boss = BossBar.new()
 	add_child(_boss)
@@ -352,6 +380,7 @@ func _build() -> void:
 	# Consejos de primera vez: abajo y al centro, lejos de la mira y de los botones.
 	var tips := TipBanner.new()
 	add_child(tips)
+	_tips = tips
 	_place(tips, Control.PRESET_CENTER_BOTTOM, Rect2(-380.0, -200.0, 760.0, 70.0))
 	_healing = HealingPanel.new()
 	add_child(_healing)
@@ -366,6 +395,36 @@ func _fit_safe_area() -> void:
 	offset_top = safe.position.y
 	offset_right = safe.end.x - screen.x
 	offset_bottom = safe.end.y - screen.y
+	_apply_layout()
+
+
+func _on_settings_changed(key: String) -> void:
+	if key == "touch_button_scale" or key == "ui_scale":
+		_apply_layout.call_deferred()
+
+
+## Coloca el HUD para ratón o para táctil según el último control usado (HudLayout).
+func _apply_layout() -> void:
+	if _status == null:
+		return
+	if _layout == null:
+		var parts := {
+			"objective": _objective,
+			"noise": _noise,
+			"message": _message,
+			"subtitles": _subtitles,
+			"boss": _boss,
+			"prompt": _prompt,
+			"throw_hint": _throw_hint,
+			"feed": _feed,
+			"tips": _tips,
+			"healing": _healing,
+			"weapon": _weapon,
+			"quick_throw": _quick_throw,
+		}
+		_layout = HudLayout.new(self, _status, parts)
+	_touch_layout = InputRouter.touch_mode
+	_layout.apply(_touch_layout)
 
 
 ## Ancla un control y fija su rectángulo relativo al punto de anclaje.

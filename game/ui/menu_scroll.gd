@@ -6,7 +6,9 @@ extends ScrollContainer
 ## Un toque corto llega intacto a la fila de debajo; solo cuando el dedo pasa del umbral de
 ## arrastre empieza a desplazar, y entonces al soltar la fila no se pulsa. Al soltar sigue un
 ## poco por inercia y se frena en seco en los bordes (sin rebote); con «Reducir movimiento»,
-## sin inercia. Con ratón y rueda funciona como cualquier lista.
+## sin inercia. Con ratón y rueda funciona como cualquier lista. Con teclado o mando, la lista
+## se desplaza hasta la fila con el foco (cuenta con la escala del marco de los menús, que el
+## seguimiento de foco del motor no tiene en cuenta).
 
 ## Recorrido del dedo (píxeles CSS) a partir del cual un toque pasa a ser un arrastre.
 const DRAG_THRESHOLD_PX: float = 10.0
@@ -32,11 +34,38 @@ var _velocity: float = 0.0
 
 func _init() -> void:
 	horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	follow_focus = true
+	# El seguimiento de foco del motor mide en unidades de pantalla y se pasa de largo si el
+	# marco está escalado: se hace aquí, en unidades de la lista.
+	follow_focus = false
 
 
 func _ready() -> void:
 	set_process(false)
+	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+
+
+## Si el foco pasa a algo de dentro de la lista, la desplaza lo justo para que se vea entero.
+func _on_focus_changed(control: Control) -> void:
+	if control == null or not is_ancestor_of(control) or not is_visible_in_tree():
+		return
+	_reveal.call_deferred(control)
+
+
+func _reveal(control: Control) -> void:
+	if not is_instance_valid(control) or not is_ancestor_of(control):
+		return
+	var to_local := get_global_transform().affine_inverse() * control.get_global_transform()
+	var rect := to_local * Rect2(Vector2.ZERO, control.size)
+	var top := rect.position.y
+	var bottom := rect.end.y
+	var target := float(scroll_vertical)
+	if bottom > size.y:
+		target += bottom - size.y
+	if top < 0.0:
+		target += top
+	_velocity = 0.0
+	_offset = float(scroll_vertical)
+	_set_offset(target)
 
 
 ## Verdadero si el dedo indicado está arrastrando esta lista ahora.

@@ -22,6 +22,12 @@ const LANDSCAPE_ONLY: Array[String] = ["pausa", "fin"]
 ## Margen de tolerancia (unidades de la interfaz) para bordes que se tocan.
 const TOLERANCE: float = 1.5
 const BASE: Vector2 = Vector2(1280.0, 720.0)
+## Márgenes simulados: ninguno, muesca a la izquierda o a la derecha con barra de gestos.
+const TOUCH_INSETS: Array = [
+	[0.0, 0.0, 0.0, 0.0],
+	[0.05, 0.0, 0.0, 0.04],
+	[0.0, 0.02, 0.05, 0.05],
+]
 
 var _saved_settings: Dictionary = {}
 
@@ -293,3 +299,128 @@ static func _name(piece: Control) -> String:
 	elif piece is Button:
 		text = (piece as Button).text
 	return "%s %s" % [piece.get_class(), text.left(28).replace("\n", " ")]
+
+
+# --- HUD táctil ----------------------------------------------------------------------------
+
+
+## Partida en táctil con todo a la vista: contextuales, objetivo, mensaje, lo recogido y el
+## panel de rendimiento.
+func _open_touch_hud(host: SubViewport) -> Array:
+	GameState.start_new_run()
+	var state := GameState.player
+	state.health = 40.0
+	state.inventory.add_item(GameState.items.get_item("bandage"), 2)
+	state.inventory.bag.add(GameState.items.get_item("bottle"), 3)
+	state.equipped().ammo_loaded = 0
+	state.flashlight.on = true
+	var hud := Hud.new()
+	host.add_child(hud)
+	var controls := TouchControls.new()
+	host.add_child(controls)
+	var perf := PerfOverlay.new()
+	host.add_child(perf)
+	# Un nombre largo bajo USAR (el botón va pegado al borde derecho).
+	EventBus.interaction_prompt.emit("prompt_cameras", "")
+	hud._objective.text = tr("notebook_objective") + ": " + tr("hud_none")
+	hud._on_message("msg_autosaved")
+	for item_id: String in ["bandage", "bottle", "pistol_ammo"]:
+		hud._feed.add_entry(item_id, 2)
+	return [hud, controls, perf]
+
+
+func test_touch_hud_fits_every_size() -> void:
+	var failures: Array[String] = []
+	var was_touch := InputRouter.touch_mode
+	var shown_perf := Settings.get_bool("show_performance")
+	InputRouter.touch_mode = true
+	Settings.set_value("show_performance", true)
+	for size_name: String in SIZES:
+		var css: Vector2i = SIZES[size_name]
+		if css.y > css.x:
+			continue
+		for raw: Array in TOUCH_INSETS:
+			var insets := PackedFloat32Array(raw)
+			Config.simulated_insets = insets
+			var host := _host(css)
+			var opened := _open_touch_hud(host)
+			await _settle()
+			var label := "%s %s" % [size_name, raw]
+			for problem: String in touch_audit(opened[0], opened[1], opened[2]):
+				failures.append("%s: %s" % [label, problem])
+			host.queue_free()
+	Config.simulated_insets = PackedFloat32Array()
+	InputRouter.touch_mode = was_touch
+	Settings.set_value("show_performance", shown_perf)
+	EventBus.interaction_prompt.emit("", "")
+	assert_eq(failures.size(), 0, "\n".join(failures.slice(0, 40)))
+
+
+## Problemas del HUD táctil: botones e indicadores fuera del 40 % central del ancho y de la
+## franja central del alto, dentro del área segura, con el mínimo y la separación
+## (TouchLayout); ningún texto del HUD encima de un botón o indicador; los textos dentro del
+## área segura y sin pisarse entre sí.
+static func touch_audit(hud: Hud, controls: TouchControls, perf: Control) -> Array[String]:
+	var problems: Array[String] = []
+	var layout := controls.layout
+	problems.append_array(layout.problems())
+	var zones: Dictionary = {}
+	for id: String in controls._active:
+		zones[id] = layout.touch_rect(id)
+	zones["arma"] = layout.weapon_rect
+	if controls._throwable_shown:
+		zones["lanzable"] = layout.throwable_rect
+	var pieces: Array[Control] = []
+	_collect(hud, pieces)
+	_collect(perf, pieces)
+	var captions: Array[Control] = []
+	for id: String in controls._buttons:
+		var caption := (controls._buttons[id] as TouchButton).caption_label()
+		if caption.is_visible_in_tree():
+			captions.append(caption)
+	var safe := Config.safe_rect(layout.screen.size).grow(TOLERANCE)
+	for piece: Control in pieces + captions:
+		var rect := _text_rect(piece)
+		if not rect.has_area():
+			continue
+		if not safe.encloses(rect):
+			problems.append("«%s» fuera del área segura %s" % [_name(piece), rect])
+		for zone_name: String in zones:
+			var zone: Rect2 = zones[zone_name]
+			if piece in captions and piece.get_parent() == controls._buttons.get(zone_name):
+				continue
+			if _shrunk(rect).intersects(zone):
+				problems.append("«%s» pisa el botón %s" % [_name(piece), zone_name])
+	for i: int in pieces.size():
+		for j: int in range(i + 1, pieces.size()):
+			var a := pieces[i]
+			var b := pieces[j]
+			if a.is_ancestor_of(b) or b.is_ancestor_of(a):
+				continue
+			if _shrunk(_text_rect(a)).intersects(_shrunk(_text_rect(b))):
+				problems.append("«%s» pisa «%s»" % [_name(a), _name(b)])
+	return problems
+
+
+## Rectángulo que ocupa el texto de una pieza (una etiqueta ancha con texto corto solo ocupa su
+## texto, según su alineación).
+static func _text_rect(piece: Control) -> Rect2:
+	var rect := piece.get_global_rect()
+	var label := piece as Label
+	if label == null or label.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		return rect
+	var font := label.get_theme_font("font")
+	var font_size := label.get_theme_font_size("font_size")
+	var scale := piece.get_global_transform().get_scale().x
+	var lines := label.text.split("\n")
+	var width := 0.0
+	for line: String in lines:
+		width = maxf(width, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
+	width = minf(width * scale, rect.size.x)
+	match label.horizontal_alignment:
+		HORIZONTAL_ALIGNMENT_CENTER:
+			rect.position.x += (rect.size.x - width) * 0.5
+		HORIZONTAL_ALIGNMENT_RIGHT:
+			rect.position.x += rect.size.x - width
+	rect.size.x = width
+	return rect

@@ -36,6 +36,7 @@ var won: bool = false
 var warming_up: bool = false
 
 var _hud: Hud = null
+var _touch: TouchControls = null
 var _inventory: InventoryPanel = null
 var _end_screen: EndScreen = null
 var _map: MapView = null
@@ -77,7 +78,8 @@ func _ready() -> void:
 	add_child(ui)
 	_hud = Hud.new()
 	ui.add_child(_hud)
-	ui.add_child(TouchControls.new())
+	_touch = TouchControls.new()
+	ui.add_child(_touch)
 	_inventory = InventoryPanel.new()
 	ui.add_child(_inventory)
 	_map = MapView.new()
@@ -346,6 +348,7 @@ func _on_floor_changed(_floor_id: String) -> void:
 
 func _bind_player() -> void:
 	_hud.bind_player(level.player)
+	_touch.bind_player(level.player)
 	_inventory.bind_player(level.player)
 	_map.bind_player(level.player)
 	_note.bind_player(level.player)
