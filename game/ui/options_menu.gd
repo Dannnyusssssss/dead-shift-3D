@@ -40,7 +40,14 @@ const TOGGLES: Array = [
 	["reduce_gore", "option_reduce_gore"],
 	["subtitles", "option_subtitles"],
 	["tips", "option_tips"],
+	["touch_labels", "option_touch_labels"],
+	["touch_vibration", "option_touch_vibration"],
 ]
+## Filas que hacen algo al pulsarlas (no tienen valor): clave y texto.
+const ACTION_ROWS: Dictionary = {
+	"action:touch_edit": "option_touch_edit",
+	"action:touch_reset": "option_touch_reset",
+}
 ## Secciones: título y qué filas lleva (claves de ajustes, «quality», «bindings» o notas
 ## «note:clave_de_texto» y títulos «heading:clave_de_texto»).
 const SECTIONS: Array = [
@@ -57,6 +64,10 @@ const SECTIONS: Array = [
 			"touch_button_scale",
 			"touch_opacity",
 			"aim_assist",
+			"touch_labels",
+			"touch_vibration",
+			"action:touch_edit",
+			"action:touch_reset",
 			"note:options_controls_touch_note",
 		]
 	],
@@ -91,6 +102,7 @@ var _current: MenuList = null
 var _delete_item: MenuItem = null
 var _confirm: ConfirmDialog = null
 var _delete_step: int = 0
+var _editor: TouchLayoutEditor = null
 
 
 func _ready() -> void:
@@ -116,6 +128,9 @@ func _ready() -> void:
 	_build_root(holder)
 	for section: Array in SECTIONS:
 		_build_page(holder, str(section[0]), section[1] as Array)
+	_editor = TouchLayoutEditor.new()
+	add_child(_editor)
+	_editor.closed.connect(_on_editor_closed)
 	_confirm = ConfirmDialog.new()
 	add_child(_confirm)
 	_confirm.confirmed.connect(_on_delete_confirmed)
@@ -147,6 +162,8 @@ func close() -> void:
 		return
 	visible = false
 	waiting_action = ""
+	if _editor.visible:
+		_editor.close()
 	InputRouter.menu_open = false
 	closed.emit()
 
@@ -225,7 +242,10 @@ func _add_row(page: MenuList, key: String) -> void:
 	if key == "heading:options_controls_touch":
 		_building_touch = true
 	var count := page.get_child_count()
-	_add_row_kind(page, key)
+	if ACTION_ROWS.has(key):
+		_add_action_row(page, key)
+	else:
+		_add_row_kind(page, key)
 	if _building_touch:
 		for i: int in range(count, page.get_child_count()):
 			_touch_block.append(page.get_child(i) as Control)
@@ -260,6 +280,14 @@ func _add_row_kind(page: MenuList, key: String) -> void:
 			row.pressed.connect(_on_toggle.bind(key))
 			row.stepped.connect(func(_direction: int) -> void: _on_toggle(key))
 			return
+
+
+## Fila sin valor que hace algo al pulsarla (editar o restablecer la distribución táctil).
+func _add_action_row(page: MenuList, key: String) -> void:
+	var text_key: String = ACTION_ROWS[key]
+	var row := _row(page, tr(text_key), false, key)
+	row.value_label.text = ""
+	row.pressed.connect(_open_editor if key == "action:touch_edit" else _on_touch_reset)
 
 
 func _row(page: MenuList, name_text: String, steppers: bool, key: String) -> OptionRow:
@@ -384,8 +412,26 @@ func _on_reset() -> void:
 		var key: String = spec[0]
 		Settings.set_value(key, SettingsSchema.BOOLS[key])
 	Settings.reset_bindings()
+	Settings.reset_touch_layout()
 	_bindings_status.text = ""
 	_status.text = tr("options_reset_done")
+
+
+## Editor de la distribución táctil, encima de las opciones.
+func _open_editor() -> void:
+	_frame.visible = false
+	_editor.open()
+
+
+func _on_editor_closed() -> void:
+	_frame.visible = true
+	_current.focus_quietly(_rows["action:touch_edit"] as Control)
+
+
+## Restablecer la distribución: la fila lo confirma en su valor.
+func _on_touch_reset() -> void:
+	Settings.reset_touch_layout()
+	(_rows["action:touch_reset"] as OptionRow).value_label.text = tr("touch_reset_short")
 
 
 ## Borrar datos: primera pregunta; si se acepta, la segunda («Esto no se puede deshacer»).

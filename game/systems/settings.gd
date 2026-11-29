@@ -77,6 +77,35 @@ func set_binding(action: String, keycode: int) -> bool:
 	return applied
 
 
+## Posiciones propias de los botones táctiles (botón -> Vector2 de 0 a 1 dentro del área
+## segura), ya validadas.
+func get_touch_layout() -> Dictionary:
+	var result: Dictionary = {}
+	var value: Variant = _values.get("touch_layout", {})
+	if not value is Dictionary:
+		return result
+	var stored: Dictionary = value
+	for id: String in stored:
+		var pair: Array = stored[id]
+		var x: float = pair[0]
+		var y: float = pair[1]
+		result[id] = Vector2(x, y)
+	return result
+
+
+## Guarda la posición propia de un botón táctil (pasa por la misma validación).
+func set_touch_position(id: String, fraction: Vector2) -> void:
+	var stored: Variant = _values.get("touch_layout", {})
+	var layout: Dictionary = (stored as Dictionary).duplicate() if stored is Dictionary else {}
+	layout[id] = [fraction.x, fraction.y]
+	set_value("touch_layout", layout)
+
+
+## Vuelve a la distribución de fábrica de los botones táctiles.
+func reset_touch_layout() -> void:
+	set_value("touch_layout", {})
+
+
 ## Vuelve a las teclas de fábrica.
 func reset_bindings() -> void:
 	set_value("bindings", {})

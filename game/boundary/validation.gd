@@ -44,6 +44,37 @@ static func parse_settings(text: String) -> Dictionary:
 		var fallback: bool = SettingsSchema.BOOLS[key]
 		result[key] = read_bool(source, key, fallback)
 	result["bindings"] = parse_bindings(read_dict(source, "bindings"))
+	result["touch_layout"] = parse_touch_layout(read_dict(source, "touch_layout"))
+	return result
+
+
+## Posiciones propias de los botones táctiles: botón -> [x, y], fracciones de 0 a 1 del área
+## segura. Solo botones conocidos y pares de números finitos (lo que se sale se ajusta al
+## límite); con más claves que botones se descarta todo (no es un guardado del juego).
+static func parse_touch_layout(source: Dictionary) -> Dictionary:
+	var result: Dictionary = {}
+	if source.size() > TouchLayout.KINDS.size():
+		return result
+	for key: Variant in source:
+		if not key is String or not TouchLayout.KINDS.has(key):
+			continue
+		var raw: Variant = source[key]
+		if not raw is Array:
+			continue
+		var pair: Array = raw
+		if pair.size() != 2:
+			continue
+		var numbers: Array[float] = []
+		for value: Variant in pair:
+			if not (value is float or value is int):
+				break
+			var number: float = value
+			if is_nan(number) or is_inf(number):
+				break
+			numbers.append(clampf(number, 0.0, 1.0))
+		if numbers.size() == 2:
+			var id: String = key
+			result[id] = [numbers[0], numbers[1]]
 	return result
 
 

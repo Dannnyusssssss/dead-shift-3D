@@ -44,6 +44,8 @@ const BOOLS: Dictionary = {
 	"subtitles": true,
 	"tips": true,
 	"show_performance": false,
+	"touch_labels": false,
+	"touch_vibration": true,
 }
 
 ## Teclas de fábrica de cada acción reasignable (la primera es la principal). Deben coincidir
@@ -102,6 +104,7 @@ static func defaults() -> Dictionary:
 	for key: String in BOOLS:
 		result[key] = BOOLS[key]
 	result["bindings"] = {}
+	result["touch_layout"] = {}
 	return result
 
 

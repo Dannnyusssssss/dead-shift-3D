@@ -93,3 +93,46 @@ func test_id_validation() -> void:
 	assert_false(Validation.is_valid_id(""))
 	assert_false(Validation.is_valid_id("a".repeat(33)))
 	assert_false(Validation.is_valid_id(42))
+
+
+func test_touch_settings_defaults() -> void:
+	var settings := _settings("{}")
+	assert_false(settings["touch_labels"], "nombres de botones apagados por defecto")
+	assert_true(settings["touch_vibration"], "vibración encendida por defecto")
+	assert_eq(settings["touch_layout"], {})
+
+
+func test_touch_layout_valid_positions_survive() -> void:
+	var text := '{"version": 2, "touch_layout": {"attack": [0.5, 0.25], "pause": [1, 0]}}'
+	var layout: Dictionary = _settings(text)["touch_layout"]
+	assert_eq(layout, {"attack": [0.5, 0.25], "pause": [1.0, 0.0]})
+
+
+func test_touch_layout_hostile_entries_are_dropped() -> void:
+	var text := (
+		'{"version": 2, "touch_layout": {'
+		+ '"attack": "0.5,0.5", "reload": [0.5], "aim": [0.1, 0.2, 0.3], "crouch": [null, 0.5],'
+		+ '"throw": ["0.5", 0.5], "interact": {"x": 0.5}, "heal": [true, false],'
+		+ '"zombie": [0.5, 0.5], "../x": [0.1, 0.1], "map": [0.5, "1"]}}'
+	)
+	var layout: Dictionary = _settings(text)["touch_layout"]
+	assert_eq(layout, {}, "tipos incorrectos, ids desconocidos y textos fuera")
+
+
+func test_touch_layout_out_of_range_is_clamped() -> void:
+	var text := '{"version": 2, "touch_layout": {"heal": [-3, 7.5], "map": [0.2, 1.0000001]}}'
+	var layout: Dictionary = _settings(text)["touch_layout"]
+	assert_eq(layout, {"heal": [0.0, 1.0], "map": [0.2, 1.0]})
+
+
+func test_touch_layout_with_too_many_keys_is_rejected() -> void:
+	var entries: Array[String] = []
+	for id: String in TouchLayout.KINDS:
+		entries.append('"%s": [0.5, 0.5]' % id)
+	entries.append('"extra": [0.5, 0.5]')
+	var text := '{"version": 2, "touch_layout": {%s}}' % ", ".join(entries)
+	assert_eq(_settings(text)["touch_layout"], {}, "más claves que botones: se descarta")
+	# Un diccionario ya decodificado con NaN o INF (no salen de JSON, pero sí de código).
+	var direct := Validation.parse_touch_layout({"attack": [NAN, 0.5], "reload": [0.5, INF]})
+	assert_eq(direct, {})
+	assert_eq(Validation.parse_touch_layout({"aim": 5}), {})
