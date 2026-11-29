@@ -34,8 +34,17 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 
+## Píxeles CSS mínimos del botón (los ítems de los menús piden más).
+func min_target_px() -> float:
+	return Rules.TOUCH_MIN_TARGET_PX
+
+
+## Tamaño mínimo en unidades del botón: cuenta la escala de la ventana y la de los contenedores
+## que lo agrandan (el marco de los menús).
 func _min_height() -> float:
 	var canvas_scale := get_viewport().get_final_transform().get_scale().y
+	if is_inside_tree():
+		canvas_scale *= get_global_transform_with_canvas().get_scale().y
 	if canvas_scale <= 0.0:
-		return Rules.TOUCH_MIN_TARGET_PX
-	return Rules.TOUCH_MIN_TARGET_PX * maxf(DisplayServer.screen_get_scale(), 1.0) / canvas_scale
+		return min_target_px()
+	return min_target_px() * maxf(DisplayServer.screen_get_scale(), 1.0) / canvas_scale
