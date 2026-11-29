@@ -9,6 +9,9 @@ var is_web: bool = false
 var is_touch: bool = false
 ## Semilla recibida por la URL ("?seed=N"), o -1 si no hay una válida.
 var url_seed: int = -1
+## Solo para las pruebas sin navegador: márgenes de zona segura simulados (muesca y barra de
+## gestos). Vacío = los de la página. Nada de fuera puede cambiarlo.
+var simulated_insets: PackedFloat32Array = PackedFloat32Array()
 
 
 func _ready() -> void:
@@ -31,6 +34,8 @@ func default_quality() -> int:
 ## Márgenes de la zona segura (izquierda, arriba, derecha, abajo) como fracción del ancho o alto
 ## de la pantalla. En el navegador los escribe la página (boot.js) y se validan; fuera, ninguno.
 func safe_insets() -> PackedFloat32Array:
+	if simulated_insets.size() == 4:
+		return simulated_insets
 	if not is_web:
 		return PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 	return Validation.parse_safe_insets(_read_safe_area())
@@ -59,6 +64,19 @@ func is_software_render() -> bool:
 func set_max_canvas_pixels(pixels: int) -> void:
 	if is_web:
 		_write_body_data("maxPixels", str(maxi(pixels, 0)))
+
+
+## Vibración corta del dispositivo donde el navegador la permite; si no existe, no hace nada y
+## sin errores. Solo se llama a «navigator.vibrate» con un número: no se evalúa código.
+func vibrate(milliseconds: int) -> void:
+	if not is_web:
+		return
+	var navigator: JavaScriptObject = JavaScriptBridge.get_interface("navigator")
+	if navigator == null:
+		return
+	if navigator.get("vibrate") == null:
+		return
+	navigator.call("vibrate", clampi(milliseconds, 1, 200))
 
 
 func _read_safe_area() -> String:

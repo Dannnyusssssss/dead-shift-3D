@@ -2,7 +2,8 @@ class_name PlayerThrow
 extends Node3D
 ## Lanzar con puntería: la tecla de lanzar (o «Lanzar» en la mochila) deja el objeto en la mano
 ## y dibuja la trayectoria hasta donde caerá. Atacar o volver a pulsar lanzar lo lanza; apuntar
-## (clic derecho) lo cancela. Va como hijo del nodo Player (lo crea el jugador).
+## (clic derecho) o «Cancelar» (táctil) lo cancela. Va como hijo del nodo Player (lo crea el
+## jugador).
 
 ## Puntos de la trayectoria dibujada y paso de tiempo entre ellos.
 const ARC_POINTS: int = 26
@@ -68,7 +69,7 @@ func _physics_process(_delta: float) -> void:
 	if not _can_act() or GameState.player.inventory.bag.count(ready_item) <= 0:
 		cancel()
 		return
-	if InputRouter.just_pressed("aim"):
+	if InputRouter.just_pressed("aim") or InputRouter.just_pressed("throw_cancel"):
 		cancel()
 		return
 	if InputRouter.just_pressed("throw") or InputRouter.just_pressed("attack"):

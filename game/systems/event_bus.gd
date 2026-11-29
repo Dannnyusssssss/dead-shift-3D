@@ -129,6 +129,12 @@ signal game_saved(manual: bool)
 ## El jugador llegó a la meta del nivel.
 @warning_ignore("unused_signal")
 signal goal_reached
+## El jugador disparó un arma de fuego (los controles táctiles vibran).
+@warning_ignore("unused_signal")
+signal shot_fired
+## Se pide equipar el arma de una casilla del inventario (rueda de armas táctil).
+@warning_ignore("unused_signal")
+signal weapon_slot_requested(slot: int)
 ## El jugador soltó una casilla en un punto del mundo.
 @warning_ignore("unused_signal")
 signal item_dropped(origin: Vector3, stack: ItemStack)

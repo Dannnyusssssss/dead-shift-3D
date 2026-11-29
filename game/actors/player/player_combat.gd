@@ -46,7 +46,17 @@ func _ready() -> void:
 	# Los hijos están listos antes que el padre: la cámara se toma por su ruta.
 	_player.get_node(^"Head/Camera").add_child(_muzzle)
 	EventBus.weapon_changed.connect(_refresh_weapon_visual)
+	EventBus.weapon_slot_requested.connect(_on_weapon_slot_requested)
 	_refresh_weapon_visual.call_deferred()
+
+
+## La rueda de armas táctil pide equipar una casilla: como las teclas 1, 2 y 3, solo con las
+## manos libres y si la casilla tiene un arma usable (lo comprueba el estado).
+func _on_weapon_slot_requested(slot: int) -> void:
+	if _state() == null or is_busy() or not _player.controls_enabled or _player.hands_busy:
+		return
+	if slot != _state().equipped_slot and _state().select_slot(slot):
+		EventBus.weapon_changed.emit()
 
 
 func _physics_process(delta: float) -> void:
@@ -165,6 +175,7 @@ func _shoot(stack: ItemStack) -> void:
 	_cooldown = weapon.attack_interval
 	_player.arms.play_shoot()
 	AudioDirector.play("gun_shotgun" if stack.id() == "shotgun" else "gun_pistol")
+	EventBus.shot_fired.emit()
 	if not Settings.get_bool("reduce_flashes"):
 		_muzzle.light_energy = MUZZLE_ENERGY
 		_muzzle_timer = MUZZLE_TIME

@@ -275,10 +275,8 @@ func _update_movement(delta: float) -> void:
 	var input := InputRouter.move_vector() if controls_enabled else Vector2.ZERO
 	if controls_enabled and InputRouter.just_pressed("crouch"):
 		crouching = not crouching
+	# En táctil, la palanca pulsa «sprint» al empujar más allá del aro hacia delante.
 	var wants_sprint := InputRouter.is_pressed("sprint")
-	if InputRouter.touch_mode:
-		# En táctil, empujar la palanca hasta el borde equivale a correr.
-		wants_sprint = input.length() > 0.95
 	sprinting = wants_sprint and not crouching and input.y > 0.3 and not hands_busy
 	var speed := Rules.PLAYER_WALK_SPEED
 	if hands_busy:
