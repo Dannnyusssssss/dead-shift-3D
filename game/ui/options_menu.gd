@@ -1,8 +1,9 @@
 class_name OptionsMenu
 extends Control
 ## Opciones con el estilo de lista de los menús: primero las secciones (Controles, Gráficos,
-## Audio, Táctil, Accesibilidad), «Restaurar valores», «Borrar datos guardados» (solo desde la
-## pantalla de inicio, en rojo y con confirmación doble) y «Atrás». Cada sección es otra lista
+## Audio, Accesibilidad; los ajustes del celular van en Controles), «Restaurar valores»,
+## «Borrar datos guardados» (solo desde la pantalla de inicio, en rojo y con confirmación
+## doble) y «Atrás». Cada sección es otra lista
 ## con sus ajustes: izquierda y derecha cambian el valor; con ratón o toque, «−» y «+». Los
 ## cambios se aplican y se guardan al momento a través de Settings, que los valida. Esc o el
 ## botón de cancelar del mando vuelven atrás. Se abre desde el menú de inicio y desde la pausa.
@@ -52,12 +53,15 @@ const SECTIONS: Array = [
 			"invert_y",
 			"bindings",
 			"heading:options_controls_touch",
+			"touch_sensitivity",
+			"touch_button_scale",
+			"touch_opacity",
+			"aim_assist",
 			"note:options_controls_touch_note",
 		]
 	],
 	["options_image", ["quality", "auto_quality", "fov", "show_performance", "head_bob"]],
 	["options_sound", ["volume_master", "volume_music", "volume_sfx", "volume_ambience"]],
-	["options_touch", ["touch_sensitivity", "touch_button_scale", "touch_opacity", "aim_assist"]],
 	[
 		"options_accessibility",
 		["ui_scale", "reduce_motion", "reduce_flashes", "reduce_gore", "subtitles", "tips"]
@@ -76,7 +80,10 @@ var _status: Label = null
 var _bindings_status: Label = null
 var _frame: MenuFrame = null
 var _heading: Label = null
-var _scroll: ScrollContainer = null
+var _scroll: MenuScroll = null
+## Filas del bloque del celular en Controles (van primero si se juega con el dedo).
+var _touch_block: Array[Control] = []
+var _building_touch: bool = false
 var _root: MenuList = null
 var _pages: Dictionary = {}
 var _section_items: Dictionary = {}
@@ -101,9 +108,7 @@ func _ready() -> void:
 	_heading = MenuStyle.label(tr("options_title").to_upper(), MenuStyle.HEADING_SIZE)
 	_heading.add_theme_font_override("font", MenuStyle.title_font())
 	_frame.content.add_child(_heading)
-	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.follow_focus = true
+	_scroll = MenuScroll.new()
 	_frame.content.add_child(_scroll)
 	var holder := VBoxContainer.new()
 	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -116,6 +121,10 @@ func _ready() -> void:
 	_confirm.confirmed.connect(_on_delete_confirmed)
 	_confirm.cancelled.connect(_on_delete_cancelled)
 	_frame.layout_changed.connect(_layout)
+	# Al cambiar de página el mínimo de la lista cambia un fotograma después: se recoloca
+	# entonces (si no, la lista se queda con el ancho de la página anterior).
+	_scroll.minimum_size_changed.connect(_layout_later)
+	_heading.resized.connect(_layout_later)
 	EventBus.settings_changed.connect(func(_key: String) -> void: _refresh())
 
 
@@ -129,6 +138,7 @@ func open() -> void:
 	InputRouter.release_capture()
 	_frame.refresh()
 	_refresh()
+	_order_controls()
 	_show_page(_root, "options_title")
 
 
@@ -165,9 +175,22 @@ func _build_page(holder: VBoxContainer, key: String, rows: Array) -> void:
 	holder.add_child(page)
 	for entry: Variant in rows:
 		_add_row(page, str(entry))
+	_building_touch = false
 	page.add_item(tr("menu_back"), _back_to_root)
 	page.back_requested.connect(_back_to_root)
 	_pages[key] = page
+
+
+## En Controles, el bloque del celular va primero si se juega con el dedo y tras el del
+## teclado si no.
+func _order_controls() -> void:
+	if _touch_block.is_empty():
+		return
+	var page := _touch_block[0].get_parent()
+	for i: int in _touch_block.size():
+		# Arriba, en orden; o una tras otra justo antes de ATRÁS (la última fila).
+		var target := i if InputRouter.touch_mode else page.get_child_count() - 2
+		page.move_child(_touch_block[i], target)
 
 
 func _open_section(key: String) -> void:
@@ -193,11 +216,22 @@ func _show_page(page: MenuList, title_key: String) -> void:
 	_heading.text = tr(title_key).to_upper()
 	_scroll.scroll_vertical = 0
 	_layout()
+	_layout_later()
 	page.focus_first()
 	page.reveal()
 
 
 func _add_row(page: MenuList, key: String) -> void:
+	if key == "heading:options_controls_touch":
+		_building_touch = true
+	var count := page.get_child_count()
+	_add_row_kind(page, key)
+	if _building_touch:
+		for i: int in range(count, page.get_child_count()):
+			_touch_block.append(page.get_child(i) as Control)
+
+
+func _add_row_kind(page: MenuList, key: String) -> void:
 	if key.begins_with("heading:"):
 		var heading := page.add_note(tr(key.trim_prefix("heading:")).to_upper(), MenuStyle.TEXT)
 		heading.add_theme_font_size_override("font_size", MenuStyle.ITEM_SIZE)
@@ -382,6 +416,11 @@ func _on_delete_cancelled() -> void:
 	_root.focus_quietly(_delete_item)
 
 
+func _layout_later() -> void:
+	if not is_queued_for_deletion():
+		_layout.call_deferred()
+
+
 ## Título arriba a la izquierda y la lista debajo, con desplazamiento si no cabe.
 func _layout() -> void:
 	if _frame == null:
@@ -390,7 +429,7 @@ func _layout() -> void:
 	var margin := maxf(_frame.size.x * MenuStyle.SIDE_MARGIN, 16.0)
 	var top := maxf(area.y * 0.06, 12.0)
 	_heading.position = Vector2(margin, top)
-	_heading.size = _heading.get_combined_minimum_size()
+	MenuStyle.fit_heading(_heading, area.x - margin * 2.0)
 	var list_top := top + _heading.size.y + 10.0
 	var width := minf(area.x - margin * 2.0 + MenuStyle.ROW_PADDING, 640.0)
 	_scroll.position = Vector2(margin - MenuStyle.ROW_PADDING, list_top)

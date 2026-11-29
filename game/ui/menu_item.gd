@@ -2,7 +2,8 @@ class_name MenuItem
 extends TapButton
 ## Ítem de texto de un menú: sin caja, alineado a la izquierda y con fila tocable de al menos
 ## MenuStyle.MIN_ROW_PX píxeles CSS. Pasar el ratón por encima le da el foco (el foco lo marca la
-## barra de la lista). Los peligrosos (borrar datos) van en rojo.
+## barra de la lista). Los peligrosos (borrar datos) van en rojo. Un texto que no cabe a lo ancho
+## pasa a la línea siguiente por palabras (nunca ensancha la lista más que la pantalla).
 
 
 ## Prepara el ítem con su texto (ya traducido) en mayúsculas. (Sin fábrica estática que nombre
@@ -11,6 +12,7 @@ func setup(text_value: String, danger: bool = false) -> void:
 	text = text_value.to_upper()
 	var color := MenuStyle.ACCENT_TEXT if danger else MenuStyle.TEXT
 	MenuStyle.style_flat_button(self, MenuStyle.ITEM_SIZE, color)
+	autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 func _ready() -> void:

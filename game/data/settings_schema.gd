@@ -22,8 +22,8 @@ const FLOATS: Dictionary = {
 	"volume_music": [0.0, 1.0, 0.8],
 	"volume_sfx": [0.0, 1.0, 0.8],
 	"volume_ambience": [0.0, 1.0, 0.8],
-	"touch_button_scale": [0.75, 1.5, 1.0],
-	"touch_opacity": [0.3, 1.0, 0.7],
+	"touch_button_scale": [0.8, 1.3, 1.0],
+	"touch_opacity": [0.2, 1.0, 0.7],
 	"ui_scale": [0.8, 1.5, 1.0],
 }
 
