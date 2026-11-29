@@ -29,7 +29,7 @@ En desarrollo. El juego completo se puede jugar de principio a fin, con su arte,
 - Reparto del botín distinto en cada partida (la semilla se puede fijar con `?seed=` en la dirección), siempre completable.
 - Guardado automático en zonas seguras y al cambiar de piso, y «Continuar».
 - Resumen de la partida en la pausa y al terminar.
-- Opciones de imagen, sonido, teclas reasignables, controles táctiles y accesibilidad (reducir movimiento, destellos y sangre; tamaño de la interfaz; subtítulos; consejos de primera vez).
+- Opciones de imagen, sonido, teclas reasignables, controles táctiles (tamaño, opacidad, nombres de los botones, vibración y distribución editable arrastrando los botones) y accesibilidad (reducir movimiento, destellos y sangre; tamaño de la interfaz; subtítulos; consejos de primera vez).
 
 ## Controles
 
@@ -37,23 +37,23 @@ En desarrollo. El juego completo se puede jugar de principio a fin, con su arte,
 |---|---|---|
 | Moverse | W A S D | Palanca a la izquierda |
 | Mirar | Ratón | Arrastrar en la mitad derecha |
-| Atacar o disparar | Clic izquierdo | Botón «Atacar» |
-| Apuntar | Clic derecho | Botón «Apuntar» |
-| Recargar | R | Botón «Recargar» |
-| Usar o recoger (E también cierra la nota y las cámaras) | E | Botón «Usar» |
-| Lanzar un objeto (prepararlo y lanzarlo; clic derecho cancela) | G, y G o clic para lanzar | Botón «Lanzar» dos veces |
-| Cambiar lo que se lanza con la tecla rápida | V | Botón «Otro» |
-| Curarse (elige la cura que hace falta) | H | Botón «Curarse» |
+| Atacar o disparar | Clic izquierdo | Botón «Atacar» (mantenido, arrastrar también mira) |
+| Apuntar | Clic derecho | Botón «Apuntar»: un toque alterna (solo con arma de fuego) |
+| Recargar | R | Botón «Recargar» (aparece cuando se puede recargar) |
+| Usar o recoger (E también cierra la nota y las cámaras) | E | Botón «Usar» (aparece con algo cerca y dice qué es) |
+| Lanzar un objeto (prepararlo y lanzarlo; clic derecho cancela) | G, y G o clic para lanzar | Mantener «Lanzar», apuntar arrastrando y soltar; soltar sobre «Cancelar» lo cancela |
+| Cambiar lo que se lanza con la tecla rápida | V | Tocar el indicador del lanzable (encima del arma) |
+| Curarse (elige la cura que hace falta) | H | Botón «Curarse» (aparece si hace falta, con la cantidad) |
 | Mochila, combinar y teléfono | Tab o I | Botón «Mochila» |
 | Cuaderno (objetivo y pistas) | N | En la mochila |
 | Mapa (con el plano; también tocándolo en la mochila) | M | Botón «Mapa» |
 | Linterna | F | Botón «Linterna» |
 | Cambiar de cámara (en los monitores de seguridad) | Flechas izquierda y derecha | Botones «Anterior» y «Siguiente» |
-| Cambiar de arma | Q o rueda del ratón, 1 a 3 | Botón «Arma» |
-| Agacharse | Ctrl o C | Botón «Agachar» |
-| Correr | Mayús | Empujar la palanca hasta el borde |
+| Cambiar de arma | Q o rueda del ratón, 1 a 3 | Tocar el indicador del arma; mantenerlo abre la rueda de armas |
+| Agacharse | Ctrl o C | Botón «Agachar» (alterna) |
+| Correr | Mayús | Empujar la palanca hacia delante más allá del aro |
 | Pausa, guardar y opciones | P o Esc | Botón «Pausa» |
-| Mostrar rendimiento | F3 | Desde la pausa |
+| Mostrar rendimiento | F3 | Desde la pausa u Opciones › Gráficos |
 
 ## Datos y privacidad
 
