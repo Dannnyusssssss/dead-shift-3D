@@ -132,6 +132,16 @@ static func title_size_for(width: float, height: float) -> int:
 	return clampi(floori(minf(by_width, by_height)), 28, TITLE_SIZE)
 
 
+## Ajusta un título de pantalla a «width»: si no cabe en una línea, pasa a la siguiente por
+## palabras (en un celular en vertical, «POLÍTICA DE PRIVACIDAD» no cabe entero).
+static func fit_heading(heading: Label, width: float) -> void:
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	heading.custom_minimum_size = Vector2(width, 0.0)
+	# Primero el ancho: el alto de un texto que pasa de línea se mide con el ancho actual.
+	heading.size = Vector2(width, 0.0)
+	heading.size = Vector2(width, heading.get_combined_minimum_size().y)
+
+
 ## Verdadero si el marco es más alto que ancho (celular en vertical): los bloques se apilan.
 static func is_portrait(frame_size: Vector2) -> bool:
 	return frame_size.y > frame_size.x

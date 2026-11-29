@@ -16,6 +16,11 @@ const STILL_PATH: String = "res://assets/generated/ui/title_still.jpg"
 const AMBIENCE: String = "amb_ground"
 ## Segundos con la linterna apagada antes del corte a negro al empezar una partida.
 const CUT_HOLD: float = 0.35
+## Ancho de la lista (unidades del marco): el normal y el mínimo si el pie le quita sitio.
+const LIST_WIDTH: float = 340.0
+const MIN_LIST_WIDTH: float = 220.0
+## Ancho máximo de la línea de estado.
+const STATUS_WIDTH: float = 560.0
 
 ## Verdadero si en esta sesión ya hubo que pasar a la imagen fija (no se vuelve a intentar).
 static var use_still: bool = false
@@ -218,8 +223,9 @@ func _footer_link(text_value: String, action: Callable) -> MenuItem:
 	link.setup(text_value)
 	link.text = text_value
 	MenuStyle.style_flat_button(link, MenuStyle.SMALL_SIZE, MenuStyle.TEXT_DIM)
-	# En minúsculas, sin el espacio entre letras de los ítems.
+	# En minúsculas, sin el espacio entre letras de los ítems, y en una sola línea.
 	link.remove_theme_font_override("font")
+	link.autowrap_mode = TextServer.AUTOWRAP_OFF
 	link.add_theme_color_override("font_focus_color", MenuStyle.TEXT)
 	link.add_theme_color_override("font_hover_color", MenuStyle.TEXT)
 	var underline := StyleBoxFlat.new()
@@ -369,27 +375,34 @@ func _on_focus_changed(control: Control) -> void:
 	_difficulty_note.text = tr(difficulty.description_key) if difficulty != null else ""
 
 
-## Coloca título, estado, lista y pie según el tamaño (en vertical, el pie bajo la lista).
+## Coloca título, estado, lista y pie según el tamaño. La lista y el pie van abajo; en vertical
+## (o si a lo ancho chocarían) el pie va bajo la lista. El título se encoge hasta caber sobre la
+## lista; la línea de estado va bajo el título o, si no cabe, a la derecha encima del pie. En
+## pantallas muy bajas (celular en horizontal eligiendo dificultad) el título se oculta: el
+## encabezado de la lista hace de título.
 func _layout() -> void:
 	if _frame == null or _footer == null:
 		return
 	var area := _frame.content.size
 	var margin := maxf(_frame.size.x * MenuStyle.SIDE_MARGIN, 16.0)
 	var top := maxf(area.y * 0.07, 12.0)
-	var portrait := MenuStyle.is_portrait(_frame.size)
-	_header.fit(area.x - margin * 2.0, area.y)
-	_header.position = Vector2(margin, top)
-	var text_width := minf(area.x - margin * 2.0, 560.0)
-	_status.custom_minimum_size = Vector2(text_width, 0.0)
-	_status.size = Vector2(text_width, 0.0)
-	_status.position = Vector2(margin, top + _header.size.y + 12.0)
+	var gap := 12.0
+	var list := _difficulties if _difficulties.visible else _list
+	var list_left := margin - MenuStyle.ROW_PADDING
+	var list_width := minf(area.x - margin * 2.0 + MenuStyle.ROW_PADDING, LIST_WIDTH)
+	var footer_size := _footer.get_combined_minimum_size()
+	var footer_left := area.x - (margin - MenuStyle.ROW_PADDING) - footer_size.x
+	var stacked := (
+		MenuStyle.is_portrait(_frame.size) or footer_left - gap < list_left + _needed_width(list)
+	)
+	if not stacked:
+		list_width = minf(list_width, footer_left - gap - list_left)
 	# Pie y listas van anclados abajo y crecen hacia arriba: si su alto cambia (textos que se
 	# ajustan de línea más tarde), el borde de abajo no se mueve.
 	var bottom := top * 0.6
-	var footer_height := _footer.get_combined_minimum_size().y
-	if portrait:
-		_anchor_bottom_left(_footer, margin - MenuStyle.ROW_PADDING, bottom, 0.0)
-		bottom += footer_height + 8.0
+	if stacked:
+		_anchor_bottom_left(_footer, list_left, bottom, 0.0)
+		bottom += footer_size.y + 8.0
 	else:
 		_footer.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 		_footer.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -398,9 +411,81 @@ func _layout() -> void:
 		_footer.offset_bottom = -bottom
 		_footer.offset_left = _footer.offset_right
 		_footer.offset_top = _footer.offset_bottom
-	var list_width := minf(area.x - margin * 2.0 + MenuStyle.ROW_PADDING, 340.0)
-	for list: MenuList in [_list, _difficulties]:
-		_anchor_bottom_left(list, margin - MenuStyle.ROW_PADDING, bottom, list_width)
+	for each: MenuList in [_list, _difficulties]:
+		_anchor_bottom_left(each, list_left, bottom, list_width)
+	var list_top := area.y - bottom - _list_height(list, list_width)
+	var list_right := list_left + list_width + gap
+	_place_header_and_status(area, margin, top, list_top - gap, list_right, stacked, footer_size)
+
+
+## Título y línea de estado en el hueco de arriba (hasta «space_end»).
+## «list_right»: borde derecho de la lista (la línea de estado a la derecha empieza después).
+func _place_header_and_status(
+	area: Vector2,
+	margin: float,
+	top: float,
+	space_end: float,
+	list_right: float,
+	stacked: bool,
+	footer: Vector2
+) -> void:
+	var text_width := minf(area.x - margin * 2.0, STATUS_WIDTH)
+	var status_height := 0.0
+	if _status.visible:
+		_status.custom_minimum_size = Vector2(text_width, 0.0)
+		status_height = _status.get_combined_minimum_size().y + 12.0
+	var room := space_end - top
+	var header_width := area.x - margin * 2.0
+	var status_right := false
+	_header.visible = _header.fit(header_width, area.y, room - status_height)
+	if not _header.visible and status_height > 0.0 and not stacked:
+		# Con la línea de estado a la derecha, encima del pie, el título tiene todo el hueco.
+		status_right = true
+		_header.visible = _header.fit(header_width, area.y, room)
+	_header.position = Vector2(margin, top)
+	if not status_right:
+		var below := top + (_header.size.y + 12.0 if _header.visible else 0.0)
+		_status.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_status.grow_horizontal = Control.GROW_DIRECTION_END
+		_status.grow_vertical = Control.GROW_DIRECTION_END
+		_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_status.position = Vector2(margin, below)
+		_status.size = Vector2(text_width, 0.0)
+		return
+	# A la derecha, anclada justo encima del pie y creciendo hacia arriba (si pasa de línea más
+	# tarde, nunca baja sobre el pie).
+	var right_width := minf(text_width, area.x - margin - list_right)
+	_status.custom_minimum_size = Vector2(right_width, 0.0)
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_status.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_status.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_status.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_status.offset_right = -margin
+	_status.offset_left = -margin - right_width
+	_status.offset_bottom = -(top * 0.6 + footer.y + 8.0)
+	_status.offset_top = _status.offset_bottom
+
+
+## Alto de una lista con el ancho dado (los textos largos pasan de línea).
+static func _list_height(list: MenuList, width: float) -> float:
+	list.custom_minimum_size.x = width
+	return list.get_combined_minimum_size().y
+
+
+## Ancho mínimo para que ninguna palabra de la lista se parta: el del ítem más ancho de una sola
+## palabra más el margen de la fila, o el de la lista estrecha por defecto.
+static func _needed_width(list: MenuList) -> float:
+	var needed := MIN_LIST_WIDTH
+	for child: Node in list.get_children():
+		var item := child as MenuItem
+		if item == null or not item.visible:
+			continue
+		var font := item.get_theme_font("font")
+		var font_size := item.get_theme_font_size("font_size")
+		for word: String in item.text.split(" ", false):
+			var width := font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+			needed = maxf(needed, width + MenuStyle.ROW_PADDING * 2.0)
+	return needed
 
 
 ## Ancla «control» abajo a la izquierda, a «left» del borde y «bottom» del pie, creciendo hacia

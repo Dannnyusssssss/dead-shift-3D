@@ -9,6 +9,8 @@ const RULE_HEIGHT: float = 3.0
 const RULE_LENGTH: float = 0.35
 ## Separación entre el nombre y «3D».
 const TAG_GAP: float = 8.0
+## Tamaño mínimo de las letras del nombre.
+const MIN_FONT_SIZE: int = 24
 
 var _main: Label = null
 var _tag: Label = null
@@ -41,18 +43,29 @@ static func split_name(game_name: String) -> PackedStringArray:
 	return PackedStringArray([upper.substr(0, cut), upper.substr(cut + 1)])
 
 
-## Ajusta el tamaño de las letras al ancho y alto disponibles y recoloca las piezas. La parte
-## principal se estrecha con una escala horizontal (letra condensada sin otro archivo de fuente).
-func fit(width: float, height: float) -> void:
+## Ajusta el tamaño de las letras al ancho y alto de la pantalla y, si se da «max_height», a ese
+## alto como mucho. Devuelve falso si ni con las letras más pequeñas cabe en «max_height».
+func fit(width: float, height: float, max_height: float = INF) -> bool:
+	var font_size := MenuStyle.title_size_for(width, height)
+	for _attempt: int in 4:
+		_fit_size(width, font_size)
+		if size.y <= max_height or font_size <= MIN_FONT_SIZE:
+			break
+		font_size = maxi(int(font_size * max_height / size.y), MIN_FONT_SIZE)
+	return size.y <= max_height
+
+
+## Coloca las piezas con «font_size» (o menos, si no cabe a lo ancho junto con «3D»).
+func _fit_size(width: float, start_size: int) -> void:
 	var font := MenuStyle.title_font()
 	var condense := MenuStyle.TITLE_CONDENSE
-	var font_size := MenuStyle.title_size_for(width, height)
+	var font_size := start_size
 	var main_width := _width_of(_main.text, font_size) * condense
 	var tag_size := _tag_size(font_size)
 	var tag_width := _width_of(_tag.text, tag_size)
 	# Si no cabe junto con «3D», se encoge un poco más.
 	if main_width + tag_width + TAG_GAP > width and main_width > 0.0:
-		font_size = maxi(int(font_size * width / (main_width + tag_width + TAG_GAP)), 24)
+		font_size = maxi(int(font_size * width / (main_width + tag_width + TAG_GAP)), MIN_FONT_SIZE)
 		main_width = _width_of(_main.text, font_size) * condense
 		tag_size = _tag_size(font_size)
 		tag_width = _width_of(_tag.text, tag_size)
