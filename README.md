@@ -57,7 +57,7 @@ En desarrollo. El juego completo se puede jugar de principio a fin, con su arte,
 
 ## Datos y privacidad
 
-El juego no recolecta datos, no tiene cuentas, analítica ni publicidad, y no se conecta a ningún servidor. Solo guarda los ajustes, una partida y la mejor nota en el almacenamiento del navegador, en el propio dispositivo; el menú principal tiene «Borrar datos guardados». La política de privacidad y los términos de uso se leen desde el menú principal. Detalle en [docs/PRIVACY-INVENTORY.md](docs/PRIVACY-INVENTORY.md).
+El juego no recolecta datos, no tiene cuentas, analítica ni publicidad, y no se conecta a ningún servidor. Solo guarda los ajustes, una partida y la mejor nota en el almacenamiento del navegador, en el propio dispositivo; en Opciones, desde la pantalla de inicio, está «Borrar datos guardados». La política de privacidad y los términos de uso se leen desde el menú principal. Detalle en [docs/PRIVACY-INVENTORY.md](docs/PRIVACY-INVENTORY.md).
 
 ## Desarrollo
 
