@@ -62,7 +62,7 @@ func test_credits_list_licenses_and_engine_notice() -> void:
 	var view := CreditsView.new()
 	add_child_autofree(view)
 	watch_signals(view)
-	view.open()
+	view.open_credits()
 	assert_true(view.visible)
 	view.close()
 	assert_false(view.visible)

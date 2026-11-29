@@ -1,7 +1,9 @@
 extends GutTest
 @warning_ignore_start("unsafe_call_argument")
-## Menú principal: «Nueva partida» muestra la elección de dificultad (sin empezar todavía),
-## «Volver» regresa al menú y elegir una dificultad empieza la partida con ella.
+## Arranque y pantalla de inicio: el aviso de edad sale una vez por sesión antes del menú;
+## CONTINUAR solo aparece con partida guardada; NUEVA PARTIDA pide confirmación si se perdería la
+## guardada, luego la dificultad, corta a negro y pasa por la intro; Esc en la dificultad vuelve
+## a la lista; la pausa vuelve al menú y una partida nueva tras morir no hereda nada.
 
 const MAIN_SCRIPT: GDScript = preload("res://game/main.gd")
 
@@ -13,38 +15,88 @@ func after_each() -> void:
 	InputRouter.gameplay_active = false
 	InputRouter.release_capture()
 	SaveStore.delete_game()
+	ContentNotice.shown = true
 
 
-func _make_menu() -> Control:
+func _make_menu(with_notice: bool = false) -> Control:
 	SaveStore.delete_game()
 	GameState.forced_seed = 3
+	ContentNotice.shown = not with_notice
 	var menu: Control = MAIN_SCRIPT.new()
 	add_child_autofree(menu)
 	await wait_frames(2)
 	return menu
 
 
+func _title(menu: Control) -> TitleScreen:
+	return menu.get("_title")
+
+
+## Elige una dificultad, espera el corte a negro y salta la intro.
+func _start_new(menu: Control, difficulty_id: String) -> void:
+	_title(menu).call("_on_difficulty", difficulty_id)
+	await wait_seconds(TitleScreen.CUT_HOLD + 0.2)
+	for child: Node in menu.get_children():
+		if child is Intro:
+			(child as Intro).skip()
+	await wait_physics_frames(3)
+
+
+func test_content_notice_comes_first_once_per_session() -> void:
+	var menu := await _make_menu(true)
+	var notice: ContentNotice = null
+	for child: Node in menu.get_children():
+		if child is ContentNotice:
+			notice = child
+	assert_not_null(notice, "primero el aviso de edad")
+	assert_false(_title(menu).visible, "el menú espera al aviso")
+	await notice.dismiss()
+	await wait_frames(2)
+	assert_true(ContentNotice.shown)
+	assert_true(_title(menu).visible, "después, la pantalla de inicio")
+	var again := await _make_menu(false)
+	for child: Node in again.get_children():
+		assert_false(child is ContentNotice, "no se repite en la misma sesión")
+	assert_true(_title(again).visible)
+
+
+func test_continue_only_with_a_saved_game() -> void:
+	var menu := await _make_menu()
+	var title := _title(menu)
+	var continue_item: MenuItem = title.get("_continue")
+	assert_false(continue_item.visible, "sin partida no hay CONTINUAR")
+	var focused := menu.get_viewport().gui_get_focus_owner()
+	assert_eq(focused, title.get("_new_game"), "el foco empieza en NUEVA PARTIDA")
+	SaveStore.save_game({"version": 1})
+	title.refresh()
+	assert_true(continue_item.visible, "con partida aparece CONTINUAR")
+	assert_eq(menu.get_viewport().gui_get_focus_owner(), continue_item, "y tiene el foco")
+
+
 func test_new_game_asks_for_difficulty_then_starts_with_it() -> void:
 	var menu := await _make_menu()
-	var main_box: Control = menu.get("_main_box")
-	var choice: Control = menu.get("_difficulty_box")
-	assert_true(main_box.visible)
+	var title := _title(menu)
+	var main_list: Control = title.get("_list")
+	var choice: Control = title.get("_difficulties")
+	assert_true(main_list.visible)
 	assert_false(choice.visible)
-	menu.call("_on_new_game")
-	assert_false(main_box.visible, "el menú se esconde")
+	title.call("_on_new_game")
+	assert_false(main_list.visible, "la lista se esconde")
 	assert_true(choice.visible, "se elige la dificultad")
 	assert_null(menu.get("_game"), "todavía no empieza")
-	menu.call("_refresh_menu")
-	assert_true(main_box.visible, "«Volver» regresa al menú")
-	menu.call("_on_new_game")
-	menu.call("_on_difficulty", Difficulty.MEDIUM)
-	await wait_physics_frames(2)
-	# Primero la intro de la historia; se salta y empieza la partida.
+	title.refresh()
+	assert_true(main_list.visible, "ATRÁS regresa a la lista")
+	title.call("_on_new_game")
+	title.call("_on_difficulty", Difficulty.MEDIUM)
+	await wait_seconds(TitleScreen.CUT_HOLD + 0.2)
+	var black: ColorRect = title.get("_black")
+	assert_eq(black.color.a, 1.0, "corte a negro")
 	var intro: Intro = null
 	for child: Node in menu.get_children():
 		if child is Intro:
 			intro = child
 	assert_not_null(intro, "antes de la partida va la intro")
+	assert_false(title.visible, "la pantalla de inicio se cierra")
 	assert_null(menu.get("_game"), "durante la intro todavía no hay partida")
 	intro.skip()
 	await wait_physics_frames(3)
@@ -53,17 +105,48 @@ func test_new_game_asks_for_difficulty_then_starts_with_it() -> void:
 	assert_eq(GameState.rescue.state, RescueClock.STATE_IDLE)
 
 
+func test_new_game_over_a_save_asks_first() -> void:
+	var menu := await _make_menu()
+	SaveStore.save_game({"version": 1})
+	var title := _title(menu)
+	title.refresh()
+	title.call("_on_new_game")
+	var dialog: ConfirmDialog = title.get("_confirm")
+	assert_true(dialog.visible, "pide confirmación")
+	var choice: Control = title.get("_difficulties")
+	assert_false(choice.visible)
+	var cancel: MenuItem = dialog.get("_cancel")
+	assert_eq(menu.get_viewport().gui_get_focus_owner(), cancel, "la opción segura tiene el foco")
+	dialog.call("_on_cancel")
+	assert_false(dialog.visible)
+	assert_false(choice.visible, "cancelar no sigue")
+	assert_true(SaveStore.has_game(), "la partida sigue guardada")
+	title.call("_on_new_game")
+	dialog.call("_on_accept")
+	assert_true(choice.visible, "aceptar pasa a la dificultad")
+
+
+## Esc en la elección de dificultad vuelve a la lista principal.
+func test_escape_leaves_difficulty_choice() -> void:
+	var menu := await _make_menu()
+	var title := _title(menu)
+	title.call("_on_new_game")
+	var choice: MenuList = title.get("_difficulties")
+	assert_true(choice.visible)
+	var cancel := InputEventAction.new()
+	cancel.action = &"ui_cancel"
+	cancel.pressed = true
+	choice.call("_unhandled_input", cancel)
+	assert_false(choice.visible)
+	assert_true((title.get("_list") as Control).visible, "Esc vuelve a la lista")
+
+
 ## Morir y volver al último guardado: la partida nueva no hereda nada de la anterior. Antes, la
 ## partida vieja seguía en el árbol al crear la nueva y la barra del jefe de la planta baja
 ## mostraba al jefe herido de la partida anterior.
 func test_continue_after_death_starts_clean() -> void:
 	var menu := await _make_menu()
-	menu.call("_on_new_game")
-	menu.call("_on_difficulty", Difficulty.EASY)
-	await wait_physics_frames(2)
-	for child: Node in menu.get_children():
-		if child is Intro:
-			(child as Intro).skip()
+	await _start_new(menu, Difficulty.EASY)
 	await wait_frames(40)
 	var old_game: Game = menu.get("_game")
 	assert_not_null(old_game)
@@ -103,16 +186,10 @@ func _find_boss_bar(root: Node) -> BossBar:
 
 
 ## «Volver al inicio» en la pausa pide un segundo toque y después cierra la partida y muestra
-## el menú principal.
+## la pantalla de inicio.
 func test_pause_returns_to_main_menu_after_confirming() -> void:
 	var menu := await _make_menu()
-	menu.call("_on_new_game")
-	menu.call("_on_difficulty", Difficulty.EASY)
-	await wait_physics_frames(2)
-	for child: Node in menu.get_children():
-		if child is Intro:
-			(child as Intro).skip()
-	await wait_physics_frames(3)
+	await _start_new(menu, Difficulty.EASY)
 	var game: Game = menu.get("_game")
 	assert_not_null(game)
 	GameState.set_paused(true)
@@ -127,36 +204,11 @@ func test_pause_returns_to_main_menu_after_confirming() -> void:
 	await wait_physics_frames(4)
 	assert_null(menu.get("_game"), "la partida se cerró")
 	assert_false(is_instance_valid(game))
-	var main_box: Control = menu.get("_main_box")
-	assert_true(main_box.visible, "se ve el menú principal")
+	var title := _title(menu)
+	assert_true(title.visible, "se ve la pantalla de inicio")
+	assert_true((title.get("_list") as Control).visible)
+	assert_not_null(title.get("_backdrop"), "con su fondo en vivo")
 	assert_false(GameState.paused)
-
-
-## Esc en la elección de dificultad vuelve al menú principal; mientras se elige, el aviso y los
-## controles se esconden para que «Volver» quepa en pantallas bajas.
-func test_escape_leaves_difficulty_choice() -> void:
-	var menu := await _make_menu()
-	var main_box: Control = menu.get("_main_box")
-	var labels: Array = menu.get("_info_labels")
-	menu.call("_on_new_game")
-	for label: Label in labels:
-		assert_false(label.visible, "el aviso y los controles se esconden al elegir")
-	var cancel := InputEventAction.new()
-	cancel.action = &"ui_cancel"
-	cancel.pressed = true
-	menu.call("_unhandled_input", cancel)
-	assert_true(main_box.visible, "Esc vuelve al menú principal")
-	assert_true((labels[0] as Label).visible, "el aviso de edad vuelve siempre")
-	# Los controles vuelven solo si caben en la pantalla (en un celular en horizontal, no).
-	var column: Control = menu.get("_menu_column")
-	var controls := labels[1] as Label
-	var screen := menu.get_viewport_rect().size.y
-	var column_height := column.get_combined_minimum_size().y
-	if controls.visible:
-		assert_lte(column_height + 48.0, screen, "si se muestran, el menú cabe")
-	else:
-		var text_height := controls.get_combined_minimum_size().y + 16.0
-		assert_gt(column_height + text_height + 48.0, screen, "si se ocultan, no cabían")
 
 
 ## La tecla que salta la intro (Esc) sigue «recién pulsada» en el fotograma en que se crea la
@@ -180,13 +232,7 @@ func test_pause_ignores_key_from_creation_frame() -> void:
 ## despertar (antes quedaba tapado y la pantalla se veía negra sin responder).
 func test_wake_up_overlay_stays_below_pause_menu() -> void:
 	var menu := await _make_menu()
-	menu.call("_on_new_game")
-	menu.call("_on_difficulty", Difficulty.EASY)
-	await wait_physics_frames(2)
-	for child: Node in menu.get_children():
-		if child is Intro:
-			(child as Intro).skip()
-	await wait_physics_frames(3)
+	await _start_new(menu, Difficulty.EASY)
 	var game: Game = menu.get("_game")
 	var ui := game.get_node("UI") as CanvasLayer
 	game.call("_begin_wake_up", ui)

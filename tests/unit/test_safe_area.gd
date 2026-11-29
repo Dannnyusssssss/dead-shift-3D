@@ -43,9 +43,12 @@ func test_rotation_notice_only_on_touch_portrait() -> void:
 	assert_false(OrientationNotice.needs_rotation(false, Vector2(400.0, 800.0)), "en PC nunca")
 
 
-func test_menu_hides_controls_text_on_short_screens() -> void:
-	var main_script: GDScript = load("res://game/main.gd")
-	var tight: bool = main_script.call("shows_controls_text", 650.0, 110.0, 720.0)
-	var roomy: bool = main_script.call("shows_controls_text", 500.0, 110.0, 720.0)
-	assert_false(tight, "si no cabe, sin texto de controles")
-	assert_true(roomy, "si cabe, se muestra")
+func test_title_screen_allows_portrait() -> void:
+	assert_false(
+		OrientationNotice.needs_rotation(true, Vector2(400.0, 800.0), true),
+		"el menú de inicio funciona en vertical"
+	)
+	assert_true(
+		OrientationNotice.needs_rotation(true, Vector2(400.0, 800.0), false),
+		"en la partida se pide girar"
+	)

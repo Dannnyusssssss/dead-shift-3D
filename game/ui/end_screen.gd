@@ -66,7 +66,7 @@ func _ready() -> void:
 	var credits_button := _button_in(box, "credits_button")
 	_credits = CreditsView.new()
 	add_child(_credits)
-	credits_button.pressed.connect(_credits.open)
+	credits_button.pressed.connect(_credits.open_credits)
 	_credits.closed.connect(func() -> void: credits_button.grab_focus())
 
 

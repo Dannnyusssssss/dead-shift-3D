@@ -47,6 +47,14 @@ func has_game() -> bool:
 	return FileAccess.file_exists(GAME_PATH)
 
 
+## Momento (segundos Unix) en que se escribió la partida guardada; 0 si no hay o el
+## almacenamiento no lo sabe. Solo lee la fecha del archivo, no su contenido.
+func game_saved_unix() -> int:
+	if not has_game():
+		return 0
+	return maxi(int(FileAccess.get_modified_time(GAME_PATH)), 0)
+
+
 ## Lee y valida la partida con el contexto del catálogo (GameCatalog.save_context()).
 func load_game(context: Dictionary) -> DataResult:
 	var text := _read_text(GAME_PATH)
