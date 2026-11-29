@@ -4,7 +4,10 @@ extends GutTest
 ## ajustes se guardan validados, la tecla reasignada llega al InputMap y vuelve a la de fábrica
 ## al restaurar, una tecla en uso se intercambia con la otra acción (con aviso junto a las
 ## teclas) y las reservadas no cambian nada, los volúmenes llegan a los canales de audio y los
-## ajustes manipulados vuelven a valores válidos. Deja los ajustes como estaban.
+## ajustes manipulados vuelven a valores válidos. El menú es una lista de secciones con
+## ATRÁS; izquierda y derecha cambian el valor de la fila con el foco; «Borrar datos guardados»
+## solo existe desde la pantalla de inicio y pide dos confirmaciones. Deja los ajustes como
+## estaban.
 
 var _saved: Dictionary = {}
 
@@ -126,16 +129,15 @@ func test_menu_rebind_flow_shows_the_swap_next_to_the_keys() -> void:
 	menu._on_rebind("interact")
 	assert_eq(menu.waiting_action, "interact")
 	assert_eq(menu._bindings_status.text, tr("options_press_key_hint"))
-	var last_button: TapButton = menu._binding_buttons["weapon_next"]
-	var last_row := last_button.get_parent()
+	var last_row: OptionRow = menu._binding_buttons["weapon_next"]
+	assert_eq(menu._bindings_status.get_parent(), last_row.get_parent(), "en la misma lista")
 	assert_eq(menu._bindings_status.get_index(), last_row.get_index() + 1, "aviso bajo las teclas")
 	menu._input(_key_event(KEY_F))
 	assert_eq(menu.waiting_action, "")
 	assert_true(_has_key("interact", KEY_F))
 	assert_true(_has_key("flashlight", KEY_E), "la linterna recibe la de usar")
 	assert_string_contains(menu._bindings_status.text, tr("action_flashlight"))
-	var interact_button: TapButton = menu._binding_buttons["interact"]
-	assert_eq(interact_button.text, OS.get_keycode_string(KEY_F))
+	assert_eq(menu._binding_value("interact"), OS.get_keycode_string(KEY_F))
 	menu._on_rebind("reload")
 	menu._input(_key_event(KEY_P))
 	assert_eq(menu._bindings_status.text, tr("options_key_reserved"))
@@ -167,3 +169,68 @@ func test_tampered_values_fall_back_to_valid_ones() -> void:
 	assert_true(Settings.get_bool("subtitles") is bool)
 	Settings.set_value("no_existe", 5)
 	assert_false(SaveStore.load_settings().has("no_existe"))
+
+
+func test_sections_open_and_back_returns_to_the_list() -> void:
+	var menu := _menu()
+	menu.open()
+	var root: MenuList = menu._root
+	assert_true(root.visible, "primero la lista de secciones")
+	menu._open_section("options_sound")
+	var page: MenuList = menu._pages["options_sound"]
+	assert_true(page.visible)
+	assert_false(root.visible)
+	assert_true(page.is_ancestor_of(menu.get_viewport().gui_get_focus_owner()), "foco en la página")
+	page.back_requested.emit()
+	assert_true(root.visible, "ATRÁS vuelve a las secciones")
+	assert_eq(
+		menu.get_viewport().gui_get_focus_owner(),
+		menu._section_items["options_sound"],
+		"con el foco en la sección de la que venía"
+	)
+	root.back_requested.emit()
+	assert_false(menu.visible, "ATRÁS en las secciones cierra")
+
+
+func test_left_and_right_change_the_focused_row() -> void:
+	Settings.set_value("volume_music", 0.5)
+	var menu := _menu()
+	menu.open()
+	var row: OptionRow = menu._rows["volume_music"]
+	row.stepped.emit(1)
+	assert_almost_eq(Settings.get_float("volume_music"), 0.6, 0.001, "derecha sube")
+	row.stepped.emit(-1)
+	row.stepped.emit(-1)
+	assert_almost_eq(Settings.get_float("volume_music"), 0.4, 0.001, "izquierda baja")
+	assert_eq(row.value_label.text, "40 %")
+	var toggle: OptionRow = menu._rows["reduce_flashes"]
+	var before := Settings.get_bool("reduce_flashes")
+	toggle.stepped.emit(1)
+	assert_ne(Settings.get_bool("reduce_flashes"), before, "en un sí/no, alterna")
+
+
+func test_delete_data_only_from_title_and_twice_confirmed() -> void:
+	var menu := _menu()
+	menu.open()
+	assert_false(menu._delete_item.visible, "desde la pausa no se borra nada")
+	menu.close()
+	menu.allow_delete_data = true
+	menu.open()
+	assert_true(menu._delete_item.visible)
+	SaveStore.save_game({"version": 1})
+	watch_signals(menu)
+	menu._on_delete()
+	var dialog: ConfirmDialog = menu._confirm
+	assert_true(dialog.visible, "primera pregunta")
+	dialog.call("_on_accept")
+	assert_true(dialog.visible, "segunda pregunta")
+	assert_true((dialog.get("_warning") as Label).visible, "«Esto no se puede deshacer»")
+	assert_true(SaveStore.has_game(), "todavía no se borró nada")
+	dialog.call("_on_cancel")
+	assert_true(SaveStore.has_game(), "cancelar en la segunda tampoco borra")
+	assert_signal_not_emitted(menu, "data_deleted")
+	menu._on_delete()
+	dialog.call("_on_accept")
+	dialog.call("_on_accept")
+	assert_false(SaveStore.has_game(), "borrado tras las dos confirmaciones")
+	assert_signal_emitted(menu, "data_deleted")

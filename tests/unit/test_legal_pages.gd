@@ -11,7 +11,7 @@ func _check_keys(keys: Array[String]) -> void:
 func test_every_paragraph_has_text() -> void:
 	_check_keys(TextPageView.PRIVACY_KEYS)
 	_check_keys(TextPageView.TERMS_KEYS)
-	_check_keys(["privacy_title", "terms_title", "legal_updated", "legal_back"] as Array[String])
+	_check_keys(["privacy_title", "terms_title", "legal_updated", "menu_back"] as Array[String])
 
 
 func test_pages_name_the_contact_and_the_date() -> void:

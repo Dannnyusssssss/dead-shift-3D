@@ -1,11 +1,15 @@
 class_name OptionsMenu
 extends Control
-## Opciones: imagen, sonido, controles (teclas reasignables), táctil y accesibilidad. Cada
-## valor numérico se cambia con botones «−» y «+» (no deslizadores) para que todo funcione igual
-## con teclado, ratón y toque. Los cambios se aplican y se guardan al momento a través de
-## Settings, que los valida. Se abre desde el menú principal y desde la pausa.
+## Opciones con el estilo de lista de los menús: primero las secciones (Controles, Gráficos,
+## Audio, Táctil, Accesibilidad), «Restaurar valores», «Borrar datos guardados» (solo desde la
+## pantalla de inicio, en rojo y con confirmación doble) y «Atrás». Cada sección es otra lista
+## con sus ajustes: izquierda y derecha cambian el valor; con ratón o toque, «−» y «+». Los
+## cambios se aplican y se guardan al momento a través de Settings, que los valida. Esc o el
+## botón de cancelar del mando vuelven atrás. Se abre desde el menú de inicio y desde la pausa.
 
 signal closed
+## Se borraron los datos guardados (desde la pantalla de inicio).
+signal data_deleted
 
 const QUALITY_KEYS: Array[String] = [
 	"quality_minimum", "quality_low", "quality_medium", "quality_high"
@@ -36,11 +40,23 @@ const TOGGLES: Array = [
 	["subtitles", "option_subtitles"],
 	["tips", "option_tips"],
 ]
-## Secciones: título y qué filas lleva (claves de ajustes o «bindings» o «quality»).
+## Secciones: título y qué filas lleva (claves de ajustes, «quality», «bindings» o notas
+## «note:clave_de_texto» y títulos «heading:clave_de_texto»).
 const SECTIONS: Array = [
+	[
+		"options_controls",
+		[
+			"heading:options_controls_pc",
+			"note:options_controls_pc_fixed",
+			"mouse_sensitivity",
+			"invert_y",
+			"bindings",
+			"heading:options_controls_touch",
+			"note:options_controls_touch_note",
+		]
+	],
 	["options_image", ["quality", "auto_quality", "fov", "show_performance", "head_bob"]],
 	["options_sound", ["volume_master", "volume_music", "volume_sfx", "volume_ambience"]],
-	["options_controls", ["mouse_sensitivity", "invert_y", "bindings"]],
 	["options_touch", ["touch_sensitivity", "touch_button_scale", "touch_opacity", "aim_assist"]],
 	[
 		"options_accessibility",
@@ -48,65 +64,58 @@ const SECTIONS: Array = [
 	],
 ]
 
+## Muestra «Borrar datos guardados» (solo desde la pantalla de inicio, nunca en la pausa).
+var allow_delete_data: bool = false
 ## Acción que espera una tecla nueva ("" = ninguna).
 var waiting_action: String = ""
 
-var _value_labels: Dictionary = {}
-var _toggle_buttons: Dictionary = {}
+var _rows: Dictionary = {}
 var _binding_buttons: Dictionary = {}
-var _quality_button: TapButton = null
 var _status: Label = null
-## Aviso de la reasignación de teclas, junto a la lista de teclas.
+## Aviso de la reasignación de teclas, justo debajo de la lista de teclas.
 var _bindings_status: Label = null
-var _first_focus: Control = null
+var _frame: MenuFrame = null
+var _heading: Label = null
+var _scroll: ScrollContainer = null
+var _root: MenuList = null
+var _pages: Dictionary = {}
+var _section_items: Dictionary = {}
+var _current: MenuList = null
+var _delete_item: MenuItem = null
+var _confirm: ConfirmDialog = null
+var _delete_step: int = 0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	visible = false
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	var shade := ColorRect.new()
-	shade.color = Color(0.02, 0.02, 0.03, 0.96)
+	shade.color = MenuStyle.PAGE_SHADE
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
-	var scroll := ScrollContainer.new()
-	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	scroll.offset_top = 16.0
-	scroll.offset_bottom = -16.0
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
-	var center := CenterContainer.new()
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(center)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	box.custom_minimum_size = Vector2(760.0, 0.0)
-	center.add_child(box)
-	var title := Label.new()
-	title.text = tr("options_title")
-	title.add_theme_font_size_override("font_size", 40)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var close_top := _button(box, tr("options_close"), close)
-	_first_focus = close_top
+	_frame = MenuFrame.new()
+	add_child(_frame)
+	_heading = MenuStyle.label(tr("options_title").to_upper(), MenuStyle.HEADING_SIZE)
+	_heading.add_theme_font_override("font", MenuStyle.title_font())
+	_frame.content.add_child(_heading)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
+	_frame.content.add_child(_scroll)
+	var holder := VBoxContainer.new()
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(holder)
+	_build_root(holder)
 	for section: Array in SECTIONS:
-		var heading := Label.new()
-		heading.text = tr(str(section[0]))
-		heading.add_theme_font_size_override("font_size", 28)
-		heading.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
-		box.add_child(heading)
-		var rows: Array = section[1]
-		for key: Variant in rows:
-			_add_row(box, str(key))
-	_status = Label.new()
-	_status.add_theme_font_size_override("font_size", 20)
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD
-	box.add_child(_status)
-	var actions := HFlowContainer.new()
-	actions.add_theme_constant_override("h_separation", 10)
-	box.add_child(actions)
-	_button(actions, tr("options_reset"), _on_reset)
-	_button(actions, tr("options_close"), close)
+		_build_page(holder, str(section[0]), section[1] as Array)
+	_confirm = ConfirmDialog.new()
+	add_child(_confirm)
+	_confirm.confirmed.connect(_on_delete_confirmed)
+	_confirm.cancelled.connect(_on_delete_cancelled)
+	_frame.layout_changed.connect(_layout)
 	EventBus.settings_changed.connect(func(_key: String) -> void: _refresh())
 
 
@@ -115,10 +124,12 @@ func open() -> void:
 	waiting_action = ""
 	_status.text = ""
 	_bindings_status.text = ""
+	_delete_item.visible = allow_delete_data
 	InputRouter.menu_open = true
 	InputRouter.release_capture()
+	_frame.refresh()
 	_refresh()
-	_first_focus.grab_focus()
+	_show_page(_root, "options_title")
 
 
 func close() -> void:
@@ -128,6 +139,114 @@ func close() -> void:
 	waiting_action = ""
 	InputRouter.menu_open = false
 	closed.emit()
+
+
+## Texto que muestra la fila de la tecla de una acción.
+func _binding_value(action: String) -> String:
+	return (_binding_buttons[action] as OptionRow).value_label.text
+
+
+func _build_root(holder: VBoxContainer) -> void:
+	_root = MenuList.new()
+	holder.add_child(_root)
+	for section: Array in SECTIONS:
+		var key: String = section[0]
+		_section_items[key] = _root.add_item(tr(key), _open_section.bind(key))
+	_root.add_item(tr("options_reset"), _on_reset)
+	_delete_item = _root.add_item(tr("start_delete_data"), _on_delete, true)
+	_root.add_item(tr("menu_back"), close)
+	_status = _root.add_note("")
+	_root.back_requested.connect(close)
+
+
+func _build_page(holder: VBoxContainer, key: String, rows: Array) -> void:
+	var page := MenuList.new()
+	page.visible = false
+	holder.add_child(page)
+	for entry: Variant in rows:
+		_add_row(page, str(entry))
+	page.add_item(tr("menu_back"), _back_to_root)
+	page.back_requested.connect(_back_to_root)
+	_pages[key] = page
+
+
+func _open_section(key: String) -> void:
+	_show_page(_pages[key] as MenuList, key)
+
+
+func _back_to_root() -> void:
+	var from := _current
+	_show_page(_root, "options_title")
+	for key: String in _pages:
+		if _pages[key] == from:
+			_root.focus_quietly(_section_items[key] as Control)
+
+
+## Muestra una lista (la de secciones o la de una sección) con su título.
+func _show_page(page: MenuList, title_key: String) -> void:
+	waiting_action = ""
+	_root.visible = page == _root
+	for key: String in _pages:
+		var other: MenuList = _pages[key]
+		other.visible = other == page
+	_current = page
+	_heading.text = tr(title_key).to_upper()
+	_scroll.scroll_vertical = 0
+	_layout()
+	page.focus_first()
+	page.reveal()
+
+
+func _add_row(page: MenuList, key: String) -> void:
+	if key.begins_with("heading:"):
+		var heading := page.add_note(tr(key.trim_prefix("heading:")).to_upper(), MenuStyle.TEXT)
+		heading.add_theme_font_size_override("font_size", MenuStyle.ITEM_SIZE)
+		(heading.get_parent() as MarginContainer).add_theme_constant_override("margin_top", 14)
+		return
+	if key.begins_with("note:"):
+		page.add_note(tr(key.trim_prefix("note:")))
+		return
+	if key == "quality":
+		var quality := _row(page, tr("pause_quality"), false, "quality")
+		quality.pressed.connect(_on_quality)
+		quality.stepped.connect(_on_quality_step)
+		return
+	if key == "bindings":
+		_add_bindings(page)
+		return
+	for spec: Array in NUMBERS:
+		if spec[0] == key:
+			var step: float = spec[2]
+			var row := _row(page, tr(str(spec[1])), true, key)
+			row.stepped.connect(func(direction: int) -> void: _on_step(key, step * direction))
+			return
+	for spec: Array in TOGGLES:
+		if spec[0] == key:
+			var row := _row(page, tr(str(spec[1])), false, key)
+			row.pressed.connect(_on_toggle.bind(key))
+			row.stepped.connect(func(_direction: int) -> void: _on_toggle(key))
+			return
+
+
+func _row(page: MenuList, name_text: String, steppers: bool, key: String) -> OptionRow:
+	var row := OptionRow.new()
+	row.setup_row(name_text, steppers)
+	row.pressed.connect(func() -> void: AudioDirector.play(MenuStyle.SOUND_CONFIRM))
+	page.add_child(row)
+	_rows[key] = row
+	return row
+
+
+func _add_bindings(page: MenuList) -> void:
+	page.add_note(tr("options_bindings_note"))
+	for action: String in SettingsSchema.REBINDABLE:
+		var row := _row(page, tr("action_" + action), false, "bind:" + action)
+		row.pressed.connect(_on_rebind.bind(action))
+		_binding_buttons[action] = row
+	# El aviso va justo debajo de las teclas para que se vea sin desplazarse hasta el final.
+	_bindings_status = MenuStyle.label("", MenuStyle.SMALL_SIZE, MenuStyle.TEXT)
+	_bindings_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(_bindings_status)
 
 
 ## Espera de una tecla para reasignar: Esc cancela; la tecla se valida en Settings.
@@ -170,77 +289,39 @@ func _input(event: InputEvent) -> void:
 	_refresh()
 
 
-func _add_row(parent: Control, key: String) -> void:
-	if key == "quality":
-		var row := _row(parent, tr("pause_quality"))
-		_quality_button = _button(row, "", _on_quality)
-		return
-	if key == "bindings":
-		_add_bindings(parent)
-		return
-	for spec: Array in NUMBERS:
-		if spec[0] == key:
-			var row := _row(parent, tr(str(spec[1])))
-			var step: float = spec[2]
-			_button(row, "−", _on_step.bind(key, -step))
-			var value := Label.new()
-			value.custom_minimum_size = Vector2(90.0, 0.0)
-			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			value.add_theme_font_size_override("font_size", 22)
-			row.add_child(value)
-			_value_labels[key] = value
-			_button(row, "+", _on_step.bind(key, step))
-			return
-	for spec: Array in TOGGLES:
-		if spec[0] == key:
-			var row := _row(parent, tr(str(spec[1])))
-			_toggle_buttons[key] = _button(row, "", _on_toggle.bind(key))
-			return
-
-
-func _add_bindings(parent: Control) -> void:
-	var note := Label.new()
-	note.text = tr("options_bindings_note")
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD
-	note.add_theme_font_size_override("font_size", 18)
-	parent.add_child(note)
-	for action: String in SettingsSchema.REBINDABLE:
-		var row := _row(parent, tr("action_" + action))
-		_binding_buttons[action] = _button(row, "", _on_rebind.bind(action))
-	# El aviso va justo debajo de las teclas para que se vea sin desplazarse hasta el final.
-	_bindings_status = Label.new()
-	_bindings_status.autowrap_mode = TextServer.AUTOWRAP_WORD
-	_bindings_status.add_theme_font_size_override("font_size", 20)
-	_bindings_status.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45))
-	parent.add_child(_bindings_status)
-
-
 func _refresh() -> void:
-	if _quality_button == null:
+	if _rows.is_empty():
 		return
-	_quality_button.text = tr(
+	var quality: OptionRow = _rows["quality"]
+	quality.value_label.text = tr(
 		QUALITY_KEYS[clampi(Settings.get_int("quality"), 0, QUALITY_KEYS.size() - 1)]
 	)
 	for spec: Array in NUMBERS:
 		var key: String = spec[0]
-		var label: Label = _value_labels[key]
+		var label := (_rows[key] as OptionRow).value_label
 		var value := Settings.get_float(key)
 		var percent: bool = spec[3]
 		label.text = "%d %%" % roundi(value * 100.0) if percent else "%.1f" % value
 		if key == "fov":
 			label.text = "%d°" % roundi(value)
-	for key: String in _toggle_buttons:
-		var button: TapButton = _toggle_buttons[key]
-		button.text = tr("option_on") if Settings.get_bool(key) else tr("option_off")
+	for spec: Array in TOGGLES:
+		var key: String = spec[0]
+		var label := (_rows[key] as OptionRow).value_label
+		label.text = tr("option_on") if Settings.get_bool(key) else tr("option_off")
 	for action: String in _binding_buttons:
-		var button: TapButton = _binding_buttons[action]
-		button.text = (
+		var label := (_binding_buttons[action] as OptionRow).value_label
+		label.text = (
 			tr("options_press_key") if action == waiting_action else InputRouter.key_label(action)
 		)
 
 
 func _on_quality() -> void:
 	Settings.set_value("quality", (Settings.get_int("quality") + 1) % QUALITY_KEYS.size())
+
+
+func _on_quality_step(direction: int) -> void:
+	var level := clampi(Settings.get_int("quality") + direction, 0, QUALITY_KEYS.size() - 1)
+	Settings.set_value("quality", level)
 
 
 func _on_step(key: String, step: float) -> void:
@@ -273,24 +354,48 @@ func _on_reset() -> void:
 	_status.text = tr("options_reset_done")
 
 
-func _row(parent: Control, text: String) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	var label := Label.new()
-	label.text = text
-	label.custom_minimum_size = Vector2(380.0, 0.0)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	label.add_theme_font_size_override("font_size", 22)
-	row.add_child(label)
-	parent.add_child(row)
-	return row
+## Borrar datos: primera pregunta; si se acepta, la segunda («Esto no se puede deshacer»).
+func _on_delete() -> void:
+	_delete_step = 1
+	# La pregunta se lee sola: la lista de detrás se esconde mientras dura.
+	_frame.visible = false
+	_confirm.ask(tr("options_delete_question"), tr("options_delete_accept"), false)
 
 
-func _button(parent: Control, text: String, action: Callable) -> TapButton:
-	var button := TapButton.new()
-	button.text = text
-	button.custom_minimum_size = Vector2(72.0, 56.0)
-	button.add_theme_font_size_override("font_size", 22)
-	button.pressed.connect(action)
-	parent.add_child(button)
-	return button
+func _on_delete_confirmed() -> void:
+	if _delete_step == 1:
+		_delete_step = 2
+		_confirm.ask(tr("options_delete_final"), tr("options_delete_accept"), true)
+		return
+	_delete_step = 0
+	_frame.visible = true
+	SaveStore.delete_all()
+	Settings.reset_to_defaults()
+	_status.text = tr("start_deleted")
+	_root.focus_quietly(_delete_item)
+	data_deleted.emit()
+
+
+func _on_delete_cancelled() -> void:
+	_delete_step = 0
+	_frame.visible = true
+	_root.focus_quietly(_delete_item)
+
+
+## Título arriba a la izquierda y la lista debajo, con desplazamiento si no cabe.
+func _layout() -> void:
+	if _frame == null:
+		return
+	var area := _frame.content.size
+	var margin := maxf(_frame.size.x * MenuStyle.SIDE_MARGIN, 16.0)
+	var top := maxf(area.y * 0.06, 12.0)
+	_heading.position = Vector2(margin, top)
+	_heading.size = _heading.get_combined_minimum_size()
+	var list_top := top + _heading.size.y + 10.0
+	var width := minf(area.x - margin * 2.0 + MenuStyle.ROW_PADDING, 640.0)
+	_scroll.position = Vector2(margin - MenuStyle.ROW_PADDING, list_top)
+	_scroll.size = Vector2(width, maxf(area.y - list_top - top * 0.6, 60.0))
+	for page: MenuList in [_root] + _pages.values():
+		page.custom_minimum_size = Vector2(width, 0.0)
+	_status.custom_minimum_size = Vector2(width - MenuStyle.ROW_PADDING * 2.0, 0.0)
+	_bindings_status.custom_minimum_size = Vector2(width - MenuStyle.ROW_PADDING * 2.0, 0.0)
