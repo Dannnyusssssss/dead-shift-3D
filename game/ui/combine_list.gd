@@ -1,5 +1,5 @@
 class_name CombineList
-extends ScrollContainer
+extends MenuScroll
 ## Pestaña «Combinar» de la mochila: armar el teléfono, lo que se puede combinar ya (una fila por
 ## receta, con las cantidades que gasta y cuántas veces se puede hacer, a un toque) y lo que
 ## falta para otras combinaciones.
@@ -12,7 +12,7 @@ var _list: VBoxContainer = null
 
 
 func _ready() -> void:
-	horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	super._ready()
 	_crafting = Crafting.new(GameState.CATALOG.recipes, GameState.items)
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL

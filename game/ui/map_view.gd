@@ -54,8 +54,7 @@ func _ready() -> void:
 	list_panel.offset_right = -24.0
 	list_panel.offset_bottom = -60.0
 	add_child(list_panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var scroll := MenuScroll.new()
 	list_panel.add_child(scroll)
 	_list = Label.new()
 	_list.add_theme_font_size_override("font_size", 18)

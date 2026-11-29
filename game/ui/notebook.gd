@@ -1,5 +1,5 @@
 class_name Notebook
-extends ScrollContainer
+extends MenuScroll
 ## Cuaderno del guardia (pestaña de la mochila, o tecla N): objetivo actual, el teléfono y las
 ## combinaciones, pero solo lo que el jugador ya descubrió (Discovery): el teléfono aparece al
 ## leer la nota del técnico o encontrar una pieza, la zona de cada pieza al leer la nota o tener
@@ -9,7 +9,7 @@ var _box: VBoxContainer = null
 
 
 func _ready() -> void:
-	horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	super._ready()
 	_box = VBoxContainer.new()
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_theme_constant_override("separation", 8)

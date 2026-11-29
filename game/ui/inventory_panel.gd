@@ -484,8 +484,7 @@ func _build_bag() -> Control:
 	page.add_theme_constant_override("separation", 18)
 	# La columna izquierda se desplaza si no cabe (muchos materiales o pantallas bajas): así
 	# nada queda fuera de la pantalla.
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var scroll := MenuScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(scroll)
 	var left := VBoxContainer.new()
