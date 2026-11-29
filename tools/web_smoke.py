@@ -7,7 +7,13 @@ Opcionalmente guarda capturas fuera del repositorio.
 En PC tambien mide el nivel de salida del audio ya dentro de la partida: si el motor
 reproduce sonidos pero a la salida del navegador solo llega silencio, la prueba falla.
 
-Uso: python tools/web_smoke.py <carpeta_build_web> <carpeta_capturas> [--touch]
+Antes del menu sale el aviso de edad (una vez por sesion): se pasa con una tecla o un toque.
+Con --menu recorre la pantalla de inicio en 1920x1080, 1280x720 y 375x812 (celular en
+vertical): capturas de cada tamano, el flujo completo (aviso, titulo, nueva partida con y sin
+partida guardada, continuar, opciones, borrar datos con sus dos confirmaciones, creditos,
+privacidad y terminos) y los fotogramas por segundo del menu. Con --gpu usa la grafica de esta
+maquina (ventana visible) para que la medida de FPS signifique algo.
+Uso: python tools/web_smoke.py <carpeta_build_web> <carpeta_capturas> [--touch | --menu [--gpu]]
 """
 
 import functools
@@ -135,10 +141,138 @@ def check_context_lost(context, problems):
     page.close()
 
 
+MENU_SIZES = [
+    ("1920x1080", {"viewport": {"width": 1920, "height": 1080}}),
+    ("1280x720", {"viewport": {"width": 1280, "height": 720}}),
+    ("375x812", {"viewport": {"width": 375, "height": 812}, "device_scale_factor": 3,
+                 "is_mobile": True, "has_touch": True}),
+]
+# Esperas del recorrido del menu (ms) y duracion de la medida de FPS.
+STEP_MS = 700
+FPS_SAMPLE_MS = 5000
+FPS_JS = (
+    "(ms) => new Promise((done) => { let n = 0; const t0 = performance.now();"
+    " function tick(t) { n += 1; if (t - t0 < ms) { requestAnimationFrame(tick); }"
+    " else { done(n * 1000 / (t - t0)); } } requestAnimationFrame(tick); })"
+)
+
+
+def press(page, key, times=1, wait=STEP_MS):
+    for _ in range(times):
+        page.keyboard.press(key)
+        page.wait_for_timeout(180)
+    page.wait_for_timeout(wait)
+
+
+def menu_flow(page, shots, label):
+    """Recorrido con teclado en PC: opciones, borrar datos (dos confirmaciones, cancelada),
+    creditos y el pie (privacidad y terminos)."""
+    def shot(name):
+        page.screenshot(path=str(shots / ("menu-%s-%s.png" % (label, name))))
+
+    # Foco en NUEVA PARTIDA; una abajo: OPCIONES.
+    press(page, "ArrowDown")
+    press(page, "Enter")
+    shot("opciones")
+    press(page, "Enter")
+    shot("opciones-controles")
+    press(page, "Escape")
+    press(page, "ArrowDown", 6)
+    press(page, "Enter")
+    shot("borrar-1")
+    press(page, "ArrowDown")
+    press(page, "Enter")
+    shot("borrar-2")
+    press(page, "Escape")
+    press(page, "Escape")
+    shot("vuelta-titulo")
+    press(page, "ArrowDown")
+    press(page, "Enter")
+    shot("creditos")
+    press(page, "Escape")
+    press(page, "ArrowRight")
+    shot("foco-pie")
+    press(page, "Enter")
+    shot("privacidad")
+    press(page, "Escape")
+    press(page, "ArrowRight")
+    press(page, "Enter")
+    shot("terminos")
+    press(page, "Escape")
+
+
+def menu_with_save(page, shots, label, problems):
+    """Nueva partida hasta el autoguardado, recarga: CONTINUAR con fecha, confirmacion de
+    nueva partida (cancelada) y continuar."""
+    press(page, "ArrowUp", 4)
+    press(page, "Enter")
+    press(page, "Enter", wait=4000)
+    page.keyboard.press("Space")
+    page.wait_for_timeout(WAIT_MS)
+    page.reload()
+    wait_started(page, problems, label + " recarga")
+    page.wait_for_timeout(WAIT_MS)
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(2500)
+    page.screenshot(path=str(shots / ("menu-%s-con-partida.png" % label)))
+    press(page, "ArrowDown")
+    press(page, "Enter")
+    page.screenshot(path=str(shots / ("menu-%s-confirmar-nueva.png" % label)))
+    press(page, "Escape")
+    press(page, "ArrowUp")
+    press(page, "Enter", wait=3000)
+    page.screenshot(path=str(shots / ("menu-%s-continuar.png" % label)))
+
+
+def menu_pass(build, shots, use_gpu):
+    problems = []
+    server = serve(build, GAME_PORT)
+    try:
+        with sync_playwright() as pw:
+            args = [] if use_gpu else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+            browser = pw.chromium.launch(headless=not use_gpu, args=args)
+            for label, options in MENU_SIZES:
+                context = browser.new_context(**options)
+                context.add_init_script(
+                    "Element.prototype.requestPointerLock = function () {"
+                    " return Promise.resolve(); };"
+                )
+                page = context.new_page()
+                watch(page, problems, label)
+                page.goto(LOCAL_PREFIXES[0] + "index.html")
+                wait_started(page, problems, label)
+                page.wait_for_timeout(WAIT_MS)
+                page.screenshot(path=str(shots / ("menu-%s-aviso.png" % label)))
+                if options.get("has_touch"):
+                    page.touchscreen.tap(150, 300)
+                else:
+                    page.keyboard.press("Enter")
+                page.wait_for_timeout(2500)
+                page.screenshot(path=str(shots / ("menu-%s-titulo.png" % label)))
+                fps = page.evaluate(FPS_JS, FPS_SAMPLE_MS)
+                kind = "grafica" if use_gpu else "software"
+                print("%s: menu a %.1f FPS (%s)" % (label, fps, kind))
+                if label == "1280x720":
+                    menu_flow(page, shots, label)
+                    menu_with_save(page, shots, label, problems)
+                context.close()
+            browser.close()
+    finally:
+        server.shutdown()
+    for line in problems:
+        print("FALLO " + line)
+    print("web_smoke menu: %d problema(s)" % len(problems))
+    return 1 if problems else 0
+
+
 def main():
     if len(sys.argv) < 3:
-        print("uso: web_smoke.py <build_web> <capturas> [--touch]")
+        print("uso: web_smoke.py <build_web> <capturas> [--touch | --menu [--gpu]]")
         return 2
+    if "--menu" in sys.argv[3:]:
+        shots_dir = pathlib.Path(sys.argv[2]).resolve()
+        shots_dir.mkdir(parents=True, exist_ok=True)
+        return menu_pass(pathlib.Path(sys.argv[1]).resolve(), shots_dir, "--gpu" in sys.argv[3:])
     build = pathlib.Path(sys.argv[1]).resolve()
     shots = pathlib.Path(sys.argv[2]).resolve()
     touch = "--touch" in sys.argv[3:]
@@ -174,9 +308,20 @@ def main():
                 if not re.fullmatch(r"(0\.\d{4},){3}0\.\d{4}", safe_area):
                     problems.append("directa zona segura sin medir: '%s'" % safe_area)
                 suffix = "-tactil" if touch else ""
+                page.screenshot(path=str(shots / ("aviso%s.png" % suffix)))
+                # El aviso de edad se pasa con un toque o una tecla.
+                if touch:
+                    page.touchscreen.tap(200, 200)
+                else:
+                    page.keyboard.press("Enter")
+                page.wait_for_timeout(2500)
                 page.screenshot(path=str(shots / ("inicio%s.png" % suffix)))
-                # Entra a la partida: el boton Jugar tiene el foco y responde a Intro.
+                # Sin partida guardada el foco esta en NUEVA PARTIDA: Intro abre la dificultad.
+                # En PC, el segundo Intro (eleccion de dificultad) va mas abajo; en tactil, aqui.
                 page.keyboard.press("Enter")
+                page.wait_for_timeout(1000)
+                if touch:
+                    page.keyboard.press("Enter")
                 page.wait_for_timeout(WAIT_MS)
                 if touch:
                     # Un toque en la mitad izquierda activa los controles tactiles (palanca).

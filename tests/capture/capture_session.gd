@@ -67,7 +67,7 @@ func _ready() -> void:
 	_out_dir = base.path_join("deadshift3d-capturas").path_join("godot")
 	DirAccess.make_dir_recursive_absolute(_out_dir)
 	# La intro va antes de la partida: se captura sola, sin el edificio debajo.
-	if OS.get_environment("DEADSHIFT_CAPTURE_ONLY") != "intro":
+	if not OS.get_environment("DEADSHIFT_CAPTURE_ONLY") in ["intro", "menu"]:
 		_game = GAME_SCRIPT.new()
 		# El despertar del guardia solo ocurre en una partida nueva justo tras la intro.
 		_game.wake_up_on_start = OS.get_environment("DEADSHIFT_CAPTURE_ONLY") == "despertar"
@@ -99,10 +99,13 @@ func _run() -> void:
 		"linterna",
 		"portada",
 		"calidades",
+		"menu",
 	]
 	if only in parts:
 		if only == "calidades":
 			await _capture_qualities()
+		elif only == "menu":
+			await _capture_menu()
 		elif only == "final":
 			await _capture_outros()
 		elif only == "despertar":
@@ -440,6 +443,50 @@ func _capture_intro() -> void:
 		intro.queue_free()
 	if _game != null:
 		_game.level.player.camera.make_current()
+
+
+## Pantalla de inicio: el fondo solo (origen de la imagen fija del menú), el título con la lista,
+## la elección de dificultad, la confirmación de borrar datos y las opciones.
+func _capture_menu() -> void:
+	var main_script: GDScript = load("res://game/main.gd")
+	ContentNotice.shown = true
+	var main: Control = main_script.new()
+	add_child(main)
+	var title: TitleScreen = main.get("_title")
+	await get_tree().create_timer(3.0).timeout
+	var ui: Array[Control] = [title.get("_frame") as Control]
+	for control: Control in ui:
+		control.visible = false
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_save_image("60_menu_fondo")
+	# Imagen fija del menú (assets/generated/ui/title_still.jpg) para equipos que no dan.
+	var still := get_viewport().get_texture().get_image()
+	still.save_jpg(_out_dir.path_join("title_still.jpg"), 0.82)
+	for control: Control in ui:
+		control.visible = true
+	await get_tree().create_timer(0.5).timeout
+	_save_image("61_menu_titulo")
+	title.call("_show_difficulties", true)
+	await get_tree().create_timer(0.6).timeout
+	_save_image("62_menu_dificultad")
+	title.refresh()
+	var options: OptionsMenu = title.get("_options")
+	title.call("_on_options")
+	await get_tree().create_timer(0.6).timeout
+	_save_image("63_menu_opciones")
+	options.call("_open_section", "options_controls")
+	await get_tree().create_timer(0.6).timeout
+	_save_image("64_menu_opciones_controles")
+	options.call("_on_delete")
+	await get_tree().create_timer(0.4).timeout
+	_save_image("65_menu_borrar")
+	(options.get("_confirm") as ConfirmDialog).call("_on_cancel")
+	options.close()
+	title.call("_on_credits")
+	await get_tree().create_timer(0.6).timeout
+	_save_image("66_menu_creditos")
+	main.queue_free()
 
 
 ## Despertar del guardia en la sala de seguridad al empezar (primera persona), por momentos.
